@@ -4611,3 +4611,67 @@ html[data-theme="dark"] .study-back { background: #0e4a34; }
   .filtro-post { font-size: 11px !important; }
   .notificacoes-cabecalho { gap: 4px; padding-inline: 8px !important; }
 }
+
+/* Navegação inferior mobile: usa a mesma identidade e os mesmos tokens do site. */
+.mobile-bottom-nav { display: none; }
+@media (max-width: 860px) {
+  :root { --bottom-nav-height: 64px; }
+  body { padding-bottom: calc(var(--bottom-nav-height) + env(safe-area-inset-bottom)); }
+  html { scroll-padding-bottom: calc(var(--bottom-nav-height) + env(safe-area-inset-bottom) + 12px); scroll-behavior: auto; overflow-anchor: none; }
+  /* A apresentação completa permanece na página inicial. */
+  body[data-active-page]:not([data-active-page="home"]) .hero { display: none; }
+  .nav-acoes-usuario .perfil-atalho { display: none !important; }
+  .mobile-bottom-nav {
+    position: fixed;
+    z-index: 900;
+    inset: auto 0 0;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    align-items: stretch;
+    min-height: calc(var(--bottom-nav-height) + env(safe-area-inset-bottom));
+    padding: 5px max(4px, env(safe-area-inset-right)) calc(5px + env(safe-area-inset-bottom)) max(4px, env(safe-area-inset-left));
+    background: var(--surface);
+    border-top: 1px solid var(--line);
+    box-shadow: 0 -3px 16px rgba(15, 70, 48, .07);
+  }
+  .mobile-tab {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    min-width: 0;
+    min-height: 52px;
+    padding: 3px 0;
+    border: 0;
+    border-radius: 12px;
+    background: transparent;
+    color: var(--text);
+    text-decoration: none;
+    font: 600 clamp(9px, 2.6vw, 11px)/1.25 "Inter", sans-serif;
+    white-space: nowrap;
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+  .mobile-tab svg {
+    width: 23px;
+    height: 23px;
+    flex: 0 0 23px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .mobile-tab.active-tab {
+    background: var(--green-100);
+    color: var(--theme-accent, var(--green-800));
+    font-weight: 700;
+  }
+  .mobile-tab.mobile-create { color: var(--theme-accent, var(--green-800)); }
+  .mobile-tab:focus-visible { outline-offset: -3px; }
+  body.mobile-panel-open .mobile-bottom-nav,
+  body.admin-modal-aberto .mobile-bottom-nav { visibility: hidden; pointer-events: none; }
+  /* Não deixa a barra encobrir os controles durante a edição com teclado. */
+  body.mobile-keyboard-open .mobile-bottom-nav { visibility: hidden; pointer-events: none; }
+}

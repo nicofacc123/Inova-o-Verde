@@ -60,12 +60,19 @@ function showPage(pageId, updateHash = true, scroll = true) {
   const target = document.getElementById(pageId);
   if (!target?.classList.contains("page")) return;
   document.querySelectorAll(".page").forEach(page => page.classList.toggle("active", page === target));
+  document.body.dataset.activePage = pageId;
   document.querySelectorAll("#site-nav a").forEach(a => {
     const active = a.dataset.page === pageId;
     a.classList.toggle("active-tab", active);
     if (active) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");
     if (active) document.getElementById("mobile-page-label").textContent = a.textContent;
+  });
+  document.querySelectorAll("#mobile-bottom-nav a[data-page]").forEach(link => {
+    const active = link.dataset.page === pageId;
+    link.classList.toggle("active-tab", active);
+    if (active) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
   });
   if (pageId === "perfil") document.getElementById("mobile-page-label").textContent = "Meu perfil";
   if (updateHash && window.location.hash !== `#${requestedId}`) history.pushState(null, "", `#${requestedId}`);
@@ -74,12 +81,22 @@ function showPage(pageId, updateHash = true, scroll = true) {
   if (!scroll) return;
   const navHeight = document.querySelector(".nav-shell")?.offsetHeight || 0;
   const scrollTarget = document.getElementById(requestedId) || target;
-  const top = scrollTarget.getBoundingClientRect().top + window.scrollY - navHeight - 16;
+  const mobile = window.innerWidth <= MOBILE_MENU_BREAKPOINT;
+  const top = mobile && requestedId === pageId
+    ? 0
+    : scrollTarget.getBoundingClientRect().top + window.scrollY - navHeight - 16;
   const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches || window.innerWidth <= MOBILE_MENU_BREAKPOINT;
-  window.scrollTo({ top: Math.max(0, top), behavior: reduce ? "auto" : "smooth" });
-  const heading = scrollTarget.querySelector("h2");
+  window.scrollTo({ top: Math.max(0, top), behavior: reduce ? "instant" : "smooth" });
+  const heading = mobile && requestedId === "home"
+    ? document.querySelector(".hero h1")
+    : scrollTarget.querySelector("h2");
   heading?.setAttribute("tabindex", "-1");
   heading?.focus({ preventScroll: true });
+  if (mobile && requestedId === "home") {
+    requestAnimationFrame(() => {
+      if (document.body.dataset.activePage === "home") window.scrollTo({ top: 0, behavior: "instant" });
+    });
+  }
 }
 function atualizarAlturaMenuMobile() {
   const nav = document.getElementById("site-nav");
@@ -126,11 +143,20 @@ document.addEventListener("DOMContentLoaded", () => {
   const valid = document.getElementById(resolvePageId(id))?.classList.contains("page");
   showPage(valid ? id : "home", false, Boolean(valid));
 });
-document.getElementById("site-nav")?.addEventListener("click", event => {
+// Os dois menus usam a mesma navegação e o mesmo histórico do navegador.
+function navegarPeloMenu(event) {
   const link = event.target.closest("a[data-page]");
   if (!link || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button > 0) return;
   event.preventDefault();
   showPage(link.dataset.page);
+}
+for (const id of ["site-nav", "mobile-bottom-nav"]) {
+  document.getElementById(id)?.addEventListener("click", navegarPeloMenu);
+}
+document.getElementById("mobile-create-post")?.addEventListener("click", () => {
+  showPage("comunidade");
+  // Reutiliza o fluxo existente, incluindo login e verificação do perfil.
+  document.getElementById("btn-nova-publicacao")?.click();
 });
 document.addEventListener("keydown", event => {
   if (event.key === "Escape") closeMobilePanels(true);
@@ -147,8 +173,15 @@ function resizeMobileNavigation() {
     if (window.innerWidth > MOBILE_MENU_BREAKPOINT) closeMobileMenu();
     else if (document.getElementById("site-nav")?.classList.contains("open")) atualizarAlturaMenuMobile();
     syncMobilePanels();
+    const campo = document.activeElement;
+    const editando = campo?.matches("textarea, input:not([type=checkbox]):not([type=radio]):not([type=file]), [contenteditable=true]");
+    const tecladoAberto = window.innerWidth <= MOBILE_MENU_BREAKPOINT && editando &&
+      window.visualViewport?.scale === 1 && window.innerHeight - window.visualViewport.height > 140;
+    document.body.classList.toggle("mobile-keyboard-open", Boolean(tecladoAberto));
   });
 }
+document.addEventListener("focusin", resizeMobileNavigation);
+document.addEventListener("focusout", resizeMobileNavigation);
 window.addEventListener("resize", resizeMobileNavigation, { passive: true });
 window.visualViewport?.addEventListener("resize", resizeMobileNavigation, { passive: true });
 document.getElementById("notificacoes-botao")?.addEventListener("click", closeMobileMenu, true);
