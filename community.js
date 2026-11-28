@@ -25,6 +25,7 @@ import {
   runTransaction
 } from "https://www.gstatic.com/firebasejs/12.18.0/firebase-firestore.js";
 
+// --- Configuração do Firebase ---
 const firebaseConfig = {
   apiKey: "AIzaSyAiBmXnCxsFyWEvJxE5LZydQSvCahoWRn0",
   authDomain: "inovacaoverde-8dec8.firebaseapp.com",
@@ -38,7 +39,6 @@ const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);
 auth.languageCode = "pt-BR";
-
 
 const ADMIN_LOGIN_MAP = {
   "NV-R9Y8J9": { email: "admin.nicolas@inovacaoverde.app", nome: "Nícolas" },
@@ -61,7 +61,7 @@ function usuarioEhAdmin(usuario = auth.currentUser) {
   return Boolean(obterAdminAtual(usuario));
 }
 
-
+// --- Referências da interface ---
 const areaAuth = document.getElementById("area-auth");
 const comunidadeTopoAuth = document.getElementById("comunidade-topo-auth");
 const painelCadastro = document.getElementById("painel-cadastro");
@@ -131,10 +131,14 @@ function forcarUsernameMinusculo(input) {
 forcarUsernameMinusculo(cadastroUsuarioInput);
 forcarUsernameMinusculo(perfilUsuarioInput);
 
+// --- Estado e ciclo de vida da comunidade ---
 let ordenacaoAtual = "recentes";
 let postsSalvos = [];
-let unsubscribeReacoes = [];
-let unsubscribeContagemComentarios = [];
+const unsubscribeReacoes = new Map();
+const unsubscribeContagemComentarios = new Map();
+const cardsPorPost = new Map();
+const carregamentosComentarios = new Map();
+let postsCarregados = false;
 const estatisticasPosts = new Map();
 const comentariosAbertos = new Map();
 const comentariosPrincipaisPorPost = new Map();
@@ -163,14 +167,16 @@ function proximoFrame() {
   });
 }
 function agendarRenderPosts() {
-  if (renderPostsRaf) return;
+  if (renderPostsRaf || !postsCarregados) return;
+  // Visitantes não precisam montar o feed enquanto navegam pelas outras páginas.
+  if (!document.getElementById("comunidade")?.classList.contains("active") && !usuarioEhAdmin()) return;
   renderPostsRaf = window.requestAnimationFrame(() => {
     renderPostsRaf = 0;
     renderizarPosts();
   });
 }
 function agendarReordenacao() {
-  if (reordenarCardsRaf) return;
+  if (ordenacaoAtual === "recentes" || reordenarCardsRaf) return;
   reordenarCardsRaf = window.requestAnimationFrame(() => {
     reordenarCardsRaf = 0;
     reordenarCards();
@@ -203,6 +209,7 @@ function criarNomeComSelo(nome, verificado = false, tag = "span") {
   return linha;
 }
 
+// --- Perfis e identidade ---
 function normalizarUsername(valor) {
   return String(valor || "").trim().toLowerCase();
 }
@@ -413,6 +420,7 @@ function atualizarInterfacePerfil(usuario = auth.currentUser) {
   }
 }
 
+// --- Notificações ---
 function idNotificacao(...partes) {
   return partes
     .filter(Boolean)
@@ -667,6 +675,7 @@ function observarCurtidasItem(chave, colecaoCurtidas, botao, contador) {
   );
   unsubscribeCurtidasItens.set(chave, unsubscribe);
 }
+// --- Interações e autenticação ---
 function criarBotaoCurtirItem() {
   const botao = document.createElement("button");
   botao.type = "button";
@@ -752,7 +761,6 @@ tabLogin.addEventListener("click", () => mostrarPainelAuth("login"));
 document.getElementById("ir-login").addEventListener("click", () => mostrarPainelAuth("login"));
 document.getElementById("ir-cadastro").addEventListener("click", () => mostrarPainelAuth("cadastro"));
 
-
 document.getElementById("form-cadastro").addEventListener("submit", async (event) => {
   event.preventDefault();
   if (cadastroErro) cadastroErro.textContent = "";
@@ -807,7 +815,6 @@ document.getElementById("form-cadastro").addEventListener("submit", async (event
   }
 });
 
-
 document.getElementById("form-login").addEventListener("submit", async (event) => {
   event.preventDefault();
   if (loginErro) loginErro.textContent = "";
@@ -855,13 +862,13 @@ notificacoesBotao?.addEventListener("click", event => {
 notificacoesPainel?.addEventListener("click", event => {
   event.stopPropagation();
 });
+let posicionamentoNotificacoesRaf = 0;
 function atualizarPosicaoNotificacoesAbertas() {
-  if (
-    notificacoesPainel &&
-    !notificacoesPainel.hidden
-  ) {
-    posicionarPainelNotificacoesMobile();
-  }
+  if (!notificacoesPainel || notificacoesPainel.hidden || posicionamentoNotificacoesRaf) return;
+  posicionamentoNotificacoesRaf = requestAnimationFrame(() => {
+    posicionamentoNotificacoesRaf = 0;
+    if (!notificacoesPainel.hidden) posicionarPainelNotificacoesMobile();
+  });
 }
 window.addEventListener(
   "scroll",
@@ -902,7 +909,6 @@ document.addEventListener("click", event => {
   notificacoesPainel.hidden = true;
   notificacoesBotao?.setAttribute("aria-expanded", "false");
 });
-
 
 document.getElementById("btn-sair").addEventListener("click", async () => {
   await signOut(auth);
@@ -975,13 +981,17 @@ function atualizarInterfaceUsuario(usuario) {
 }
 
 onSnapshot(collection(db, "usuarios"), snapshot => {
-  perfisUsuarios.clear();
-  snapshot.forEach(item => perfisUsuarios.set(item.id, { uid: item.id, ...item.data() }));
-  if (auth.currentUser) {
-    const atual = perfisUsuarios.get(auth.currentUser.uid);
-    if (atual) perfilAtual = atual;
+  let perfilMudou = false;
+  for (const mudanca of snapshot.docChanges()) {
+    const item = mudanca.doc;
+    if (mudanca.type === "removed") perfisUsuarios.delete(item.id);
+    else perfisUsuarios.set(item.id, { uid: item.id, ...item.data() });
+    if (item.id === auth.currentUser?.uid) perfilMudou = true;
   }
-  atualizarInterfacePerfil(auth.currentUser);
+  if (perfilMudou) {
+    perfilAtual = perfisUsuarios.get(auth.currentUser.uid) || null;
+    atualizarInterfacePerfil(auth.currentUser);
+  }
   renderizarNotificacoes();
   agendarRenderPosts();
   comentariosAbertos.forEach((elemento, postId) => {
@@ -1047,8 +1057,7 @@ btnCancelarPublicacao.addEventListener("click", () => {
   fecharCriacaoPublicacao();
 });
 
-
-
+// --- Processamento de imagens ---
 const LIMITE_IMAGEM_DATA_URL = 280000;
 const LIMITE_ARQUIVO_ORIGINAL = 12 * 1024 * 1024;
 function lerArquivoComoDataURL(arquivo) {
@@ -1230,7 +1239,6 @@ formPerfil?.addEventListener("submit", async event => {
   }
 });
 
-
 postTexto.addEventListener("input", () => {
   contadorTexto.textContent = `${postTexto.value.length} / 1500`;
 });
@@ -1274,7 +1282,7 @@ document.getElementById("form-publicacao").addEventListener("submit", async (eve
   }
 });
 
-
+// --- Feed e publicações ---
 const filtrosComunidade = document.querySelector(".filtros-comunidade");
 filtrosComunidade?.addEventListener("click", event => {
   const botao = event.target.closest(".filtro-post");
@@ -1283,29 +1291,37 @@ filtrosComunidade?.addEventListener("click", event => {
     btn.classList.toggle("ativo", btn === botao);
   });
   ordenacaoAtual = botao.dataset.order || "recentes";
-  
+
   reordenarCards();
 });
 
-
 const consultaPosts = query(collection(db, "posts"), orderBy("criadoEm", "desc"));
 onSnapshot(consultaPosts, snapshot => {
+  postsCarregados = true;
   postsSalvos = snapshot.docs.map(item => ({ id: item.id, ...item.data() }));
   agendarRenderPosts();
 }, erro => {
   console.error("Erro ao carregar feed:", erro);
-  feed.textContent = `Não foi possível carregar as publicações (${erro.code || "erro"}).`;
+  if (!cardsPorPost.size) feed.textContent = "Não foi possível carregar as publicações. Tente novamente mais tarde.";
 });
-function limparListenersFeed() {
-  unsubscribeReacoes.forEach(unsubscribe => unsubscribe());
-  unsubscribeReacoes = [];
-  unsubscribeContagemComentarios.forEach(unsubscribe => unsubscribe());
-  unsubscribeContagemComentarios = [];
-  comentariosPrincipaisPorPost.clear();
-  respostasPorComentario.clear();
-  versaoContagemComentarios.clear();
-  comentariosAbertos.clear();
+// Cada publicação é dona das suas próprias consultas e elementos.
+function liberarCardPost(postId) {
+  for (const listeners of [unsubscribeReacoes, unsubscribeContagemComentarios]) {
+    listeners.get(postId)?.();
+    listeners.delete(postId);
+  }
+  limparListenersCurtidasDoPost(postId);
+  comentariosPrincipaisPorPost.delete(postId);
+  versaoContagemComentarios.delete(postId);
+  comentariosAbertos.delete(postId);
+  carregamentosComentarios.delete(postId);
+  for (const chave of respostasPorComentario.keys()) {
+    if (chave.startsWith(`${postId}:`)) respostasPorComentario.delete(chave);
+  }
+  cardsPorPost.get(postId)?.card.remove();
+  cardsPorPost.delete(postId);
 }
+
 function obterEstatisticas(postId) {
   if (!estatisticasPosts.has(postId)) {
     estatisticasPosts.set(postId, {
@@ -1317,74 +1333,103 @@ function obterEstatisticas(postId) {
   }
   return estatisticasPosts.get(postId);
 }
+// Uma única regra de ordenação para a montagem inicial e atualizações.
+function compararCards(a, b) {
+  const likesA = Number(a.dataset.likes || 0);
+  const likesB = Number(b.dataset.likes || 0);
+  const comentariosA = Number(a.dataset.comentarios || 0);
+  const comentariosB = Number(b.dataset.comentarios || 0);
+  if (ordenacaoAtual === "populares") {
+    const diferenca = (likesB + comentariosB) - (likesA + comentariosA);
+    if (diferenca) return diferenca;
+    if (likesB !== likesA) return likesB - likesA;
+    if (comentariosB !== comentariosA) return comentariosB - comentariosA;
+  } else if (ordenacaoAtual === "curtidos" && likesB !== likesA) {
+    return likesB - likesA;
+  }
+  return Number(b.dataset.criado || 0) - Number(a.dataset.criado || 0);
+}
+
 function reordenarCards() {
   if (!feed) return;
-  const cards = [...feed.querySelectorAll(".post-comunidade")];
-  cards.sort((a, b) => {
-    const criadoA = Number(a.dataset.criado || 0);
-    const criadoB = Number(b.dataset.criado || 0);
-    const likesA = Number(a.dataset.likes || 0);
-    const likesB = Number(b.dataset.likes || 0);
-    const comentariosA = Number(a.dataset.comentarios || 0);
-    const comentariosB = Number(b.dataset.comentarios || 0);
-    if (ordenacaoAtual === "populares") {
-      const popularidadeA = likesA + comentariosA;
-      const popularidadeB = likesB + comentariosB;
-      if (popularidadeB !== popularidadeA) {
-        return popularidadeB - popularidadeA;
-      }
-      if (likesB !== likesA) return likesB - likesA;
-      if (comentariosB !== comentariosA) {
-        return comentariosB - comentariosA;
-      }
-      return criadoB - criadoA;
-    }
-    if (ordenacaoAtual === "curtidos") {
-      if (likesB !== likesA) return likesB - likesA;
-      
-      return criadoB - criadoA;
-    }
-    return criadoB - criadoA;
+  const cards = [...feed.querySelectorAll(":scope > .post-comunidade")].sort(compararCards);
+  cards.forEach((card, indice) => {
+    if (feed.children[indice] !== card) feed.insertBefore(card, feed.children[indice] || null);
   });
-  cards.forEach(card => feed.appendChild(card));
 }
+
+function assinaturaPost(post) {
+  // Compare referências/valores sem serializar imagens Base64 a cada atualização.
+  return [post.uid, post.autor, post.titulo, post.texto, post.imagem,
+    post.criadoEm?.toMillis?.() || 0, auth.currentUser?.uid || "", usuarioEhAdmin()];
+}
+
+function assinaturasIguais(anterior, atual) {
+  return anterior?.length === atual.length && atual.every((valor, i) => valor === anterior[i]);
+}
+
+function atualizarAutorCard(card, post) {
+  const nome = obterNomePorUid(post.uid, post.autor || "Usuário");
+  const username = obterUsernamePorUid(post.uid, "");
+  const verificado = uidEhAdminPublico(post.uid);
+  const assinatura = [nome, username, obterFotoPorUid(post.uid), verificado];
+  if (assinaturasIguais(card._assinaturaAutor, assinatura)) return;
+  card._assinaturaAutor = assinatura;
+  aplicarAvatar(card.querySelector(".post-avatar"), post.uid, nome);
+  const linha = card.querySelector(".post-autor-linha");
+  linha.querySelector("strong").textContent = nome;
+  linha.querySelector(".selo-admin-verificado")?.remove();
+  if (verificado) linha.appendChild(criarSeloVerificado());
+  card.querySelector(".post-username").textContent = username ? `@${username}` : "";
+}
+
 function renderizarPosts() {
-  if (!feed) return;
-  limparListenersFeed();
-  feed.replaceChildren();
-  const posts = [...postsSalvos];
-  if (posts.length === 0) {
-    const vazio = document.createElement("div");
-    vazio.className = "feed-vazio";
-    vazio.textContent = "Nenhuma publicação encontrada.";
-    feed.appendChild(vazio);
-      return;
+  if (!feed || !postsCarregados) return;
+  const ids = new Set(postsSalvos.map(post => post.id));
+  for (const id of cardsPorPost.keys()) {
+    if (!ids.has(id)) {
+      liberarCardPost(id);
+      estatisticasPosts.delete(id);
+    }
   }
-  posts.sort((a, b) => {
-    const ea = obterEstatisticas(a.id);
-    const eb = obterEstatisticas(b.id);
-    const criadoA = a.criadoEm?.toMillis?.() || 0;
-    const criadoB = b.criadoEm?.toMillis?.() || 0;
-    if (ordenacaoAtual === "populares") {
-      const popularidadeA = ea.likes + ea.comentarios;
-      const popularidadeB = eb.likes + eb.comentarios;
-      if (popularidadeB !== popularidadeA) {
-        return popularidadeB - popularidadeA;
-      }
-      if (eb.likes !== ea.likes) return eb.likes - ea.likes;
-      if (eb.comentarios !== ea.comentarios) {
-        return eb.comentarios - ea.comentarios;
-      }
-      return criadoB - criadoA;
+  if (!postsSalvos.length) {
+    if (!feed.querySelector(".feed-vazio")) {
+      const vazio = document.createElement("div");
+      vazio.className = "feed-vazio";
+      vazio.textContent = "Nenhuma publicação encontrada.";
+      feed.replaceChildren(vazio);
+    } else {
+      feed.querySelector(".feed-vazio").textContent = "Nenhuma publicação encontrada.";
     }
-    if (ordenacaoAtual === "curtidos") {
-      if (eb.likes !== ea.likes) return eb.likes - ea.likes;
-      return criadoB - criadoA;
+    return;
+  }
+  feed.querySelector(".feed-vazio")?.remove();
+  const novos = document.createDocumentFragment();
+  for (const post of postsSalvos) {
+    const assinatura = assinaturaPost(post);
+    let registro = cardsPorPost.get(post.id);
+    if (!registro || !assinaturasIguais(registro.assinatura, assinatura)) {
+      const reabrir = comentariosAbertos.has(post.id);
+      if (registro) liberarCardPost(post.id);
+      const card = criarCardPost(post);
+      registro = { card, assinatura };
+      cardsPorPost.set(post.id, registro);
+      novos.appendChild(card);
+      if (reabrir) requestAnimationFrame(() => {
+        if (card.isConnected) card.querySelector(".btn-comentar")?.click();
+      });
     }
-    return criadoB - criadoA;
-  });
-  posts.forEach(post => feed.appendChild(criarCardPost(post)));
+    atualizarAutorCard(registro.card, post);
+  }
+  feed.appendChild(novos);
+  reordenarCards();
 }
+
+// A navegação notifica o módulo sem depender de um novo acesso ao Firebase.
+document.addEventListener("site:pagechange", event => {
+  if (event.detail.page === "comunidade") agendarRenderPosts();
+});
+
 function criarCardPost(post) {
   const card = document.createElement("article");
   card.className = "post-comunidade";
@@ -1414,13 +1459,14 @@ function criarCardPost(post) {
   const usernameAutor = document.createElement("span");
   usernameAutor.className = "post-username";
   const usernamePost = obterUsernamePorUid(post.uid, "");
+  card._assinaturaAutor = [autor.textContent, usernamePost, obterFotoPorUid(post.uid), uidEhAdminPublico(post.uid)];
   usernameAutor.textContent = usernamePost ? `@${usernamePost}` : "";
   const data = document.createElement("span");
   data.className = "post-data";
   data.textContent = formatarData(post.criadoEm);
   autorArea.append(autorLinha, usernameAutor, data);
   cabecalho.append(avatar, autorArea);
-  
+
   const postMenuWrap = document.createElement("div");
   postMenuWrap.className = "post-menu-wrap";
   const postMenuBotao = document.createElement("button");
@@ -1580,6 +1626,8 @@ function criarCardPost(post) {
       await carregarComentarios(post.id, lista);
     } else {
       comentariosAbertos.delete(post.id);
+      carregamentosComentarios.delete(post.id);
+      limparListenersCurtidasDoPost(post.id);
     }
   });
   if (auth.currentUser) {
@@ -1638,6 +1686,7 @@ function criarCardPost(post) {
   card.appendChild(areaComentarios);
   return card;
 }
+// --- Votação e contagem de comentários ---
 function criarControleVotacao() {
   const container = document.createElement("div");
   container.className = "controle-votos";
@@ -1703,7 +1752,7 @@ function observarReacoes(postId, card, votacao) {
     votacao.baixo.setAttribute("aria-pressed", String(minhaReacao === "dislike"));
     agendarReordenacao();
   }, erro => console.error("Erro ao carregar reações:", erro));
-  unsubscribeReacoes.push(unsubscribe);
+  unsubscribeReacoes.set(postId, unsubscribe);
 }
 function aplicarContagemComentarios(postId, card, contador) {
   const principais = comentariosPrincipaisPorPost.get(postId) || 0;
@@ -1736,12 +1785,14 @@ async function recontarRespostasPost(postId, comentariosDocs, versao, card, cont
           "respostas"
         )
       );
+      if (versaoContagemComentarios.get(postId) !== versao) return;
       respostasPorComentario.set(chave, snapshot.size);
     } catch (erro) {
       console.error("Erro ao contar respostas:", erro);
+      if (versaoContagemComentarios.get(postId) !== versao) return;
       respostasPorComentario.set(chave, 0);
     }
-    
+
     if (indice % 3 === 2) {
       await proximoFrame();
     }
@@ -1754,7 +1805,7 @@ function atualizarContagemComentariosPost(postId) {
   const card = document.getElementById(`post-${postId}`);
   const contador = card?.querySelector(".comentarios-contador");
   if (!card || !contador) return;
-  const versao = (versaoContagemComentarios.get(postId) || 0) + 1;
+  const versao = Symbol("contagem");
   versaoContagemComentarios.set(postId, versao);
   executarQuandoLivre(async () => {
     try {
@@ -1789,7 +1840,7 @@ function observarContagemComentarios(postId, card, contador) {
   const unsubscribe = onSnapshot(
     comentariosRef,
     snapshot => {
-      const versao = (versaoContagemComentarios.get(postId) || 0) + 1;
+      const versao = Symbol("contagem");
       versaoContagemComentarios.set(postId, versao);
       comentariosPrincipaisPorPost.set(postId, snapshot.size);
       const idsAtuais = new Set(
@@ -1800,9 +1851,9 @@ function observarContagemComentarios(postId, card, contador) {
           respostasPorComentario.delete(chave);
         }
       });
-      
+
       aplicarContagemComentarios(postId, card, contador);
-      
+
       executarQuandoLivre(() => {
         recontarRespostasPost(
           postId,
@@ -1815,7 +1866,7 @@ function observarContagemComentarios(postId, card, contador) {
     },
     erro => console.error("Erro ao contar comentários:", erro)
   );
-  unsubscribeContagemComentarios.push(unsubscribe);
+  unsubscribeContagemComentarios.set(postId, unsubscribe);
 }
 async function registrarReacao(postId, tipo, card) {
   if (!usuarioPodeInteragir()) return;
@@ -1860,6 +1911,7 @@ async function registrarReacao(postId, tipo, card) {
     );
   }
 }
+// --- Comentários, respostas e moderação ---
 let menuComentarioAberto = null;
 document.addEventListener("click", () => {
   document.querySelectorAll(".post-menu").forEach(menu => {
@@ -2016,6 +2068,7 @@ async function carregarRespostasDoComentario(
         "respostas"
       )
     );
+    if (!elemento.isConnected || !comentariosAbertos.has(postId)) return;
     respostasPorComentario.set(
       chaveResposta(postId, comentarioId),
       resultado.size
@@ -2066,7 +2119,7 @@ async function carregarRespostasDoComentario(
       acoesResposta.className =
         "comentario-acoes-inline resposta-acoes-inline";
       const curtidaResposta = criarBotaoCurtirItem();
-      
+
       const responderResposta = document.createElement("button");
       responderResposta.type = "button";
       responderResposta.className =
@@ -2169,12 +2222,16 @@ async function carregarRespostasDoComentario(
   }
 }
 async function carregarComentarios(postId, elemento) {
+  if (!elemento.isConnected || !comentariosAbertos.has(postId)) return;
+  const versao = Symbol("comentarios");
+  carregamentosComentarios.set(postId, versao);
   limparListenersCurtidasDoPost(postId);
   elemento.textContent = "Carregando comentários...";
   try {
     const resultado = await getDocs(
       collection(db, "posts", postId, "comentarios")
     );
+    if (!elemento.isConnected || carregamentosComentarios.get(postId) !== versao) return;
     const itens = resultado.docs.map(item => ({
       ref: item,
       dados: item.data()
@@ -2528,6 +2585,7 @@ async function carregarComentarios(postId, elemento) {
   }
 }
 
+// --- Visualização de imagens ---
 function abrirImagemAmpliada(src, titulo = "Imagem") {
   let overlay = document.getElementById("imagem-ampliada-overlay");
   if (!overlay) {
@@ -2582,8 +2640,7 @@ function formatarData(timestamp) {
   });
 }
 
-
-
+// --- Painel administrativo e notícias ---
 const noticiasFeed = document.getElementById("noticias-feed");
 const adminModal = document.getElementById("admin-modal");
 const adminTrigger = document.getElementById("admin-secret-trigger");
@@ -3254,7 +3311,7 @@ async function carregarDenunciasAdmin(forcar = false) {
           });
         }
       }
-      
+
       if (indicePost % 2 === 1) {
         await proximoFrame();
       }
@@ -3467,7 +3524,7 @@ function fecharAdminModal() {
   if (adminToolsMsg) adminToolsMsg.textContent = "";
 }
 function registrarCliqueAdmin(event) {
-  
+
   event?.preventDefault();
   event?.stopPropagation();
   if (adminModalAberto) return;
@@ -3475,7 +3532,7 @@ function registrarCliqueAdmin(event) {
   if (adminResetCliquesTimer) {
     window.clearTimeout(adminResetCliquesTimer);
   }
-  
+
   adminResetCliquesTimer = window.setTimeout(() => {
     adminContagemCliques = 0;
     adminResetCliquesTimer = null;
@@ -3499,7 +3556,6 @@ adminFechar?.addEventListener("click", event => {
   event.stopPropagation();
   fecharAdminModal();
 });
-
 
 document.addEventListener("keydown", event => {
   if (event.key === "Escape" && adminModalAberto) fecharAdminModal();

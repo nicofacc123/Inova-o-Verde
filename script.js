@@ -1,4 +1,5 @@
 
+// --- Tema claro e escuro ---
 const themeMedia = window.matchMedia('(prefers-color-scheme: dark)');
 let preferredTheme = null;
 try {
@@ -24,6 +25,7 @@ function syncSystemTheme(event) {
 if (themeMedia.addEventListener) themeMedia.addEventListener('change', syncSystemTheme);
 else if (themeMedia.addListener) themeMedia.addListener(syncSystemTheme);
 applyTheme(preferredTheme || (themeMedia.matches ? 'dark' : 'light'));
+// --- Navegação e painéis responsivos ---
 const MOBILE_MENU_BREAKPOINT = 860;
 function closeNotifications(restoreFocus = false) {
   const panel = document.getElementById("notificacoes-painel");
@@ -49,7 +51,12 @@ function closeMobilePanels(restoreFocus = false) {
   closeNotifications(restoreFocus);
   if (restoreFocus && menuOpen) document.querySelector(".menu-toggle")?.focus({ preventScroll: true });
 }
+function resolvePageId(id) {
+  return ({ noticias: "home", links: "praticas" })[id] || id;
+}
 function showPage(pageId, updateHash = true, scroll = true) {
+  const requestedId = pageId;
+  pageId = resolvePageId(pageId);
   const target = document.getElementById(pageId);
   if (!target?.classList.contains("page")) return;
   document.querySelectorAll(".page").forEach(page => page.classList.toggle("active", page === target));
@@ -61,14 +68,16 @@ function showPage(pageId, updateHash = true, scroll = true) {
     if (active) document.getElementById("mobile-page-label").textContent = a.textContent;
   });
   if (pageId === "perfil") document.getElementById("mobile-page-label").textContent = "Meu perfil";
-  if (updateHash && window.location.hash !== `#${pageId}`) history.pushState(null, "", `#${pageId}`);
+  if (updateHash && window.location.hash !== `#${requestedId}`) history.pushState(null, "", `#${requestedId}`);
   closeMobilePanels();
+  document.dispatchEvent(new CustomEvent("site:pagechange", { detail: { page: pageId } }));
   if (!scroll) return;
   const navHeight = document.querySelector(".nav-shell")?.offsetHeight || 0;
-  const top = target.getBoundingClientRect().top + window.scrollY - navHeight - 16;
+  const scrollTarget = document.getElementById(requestedId) || target;
+  const top = scrollTarget.getBoundingClientRect().top + window.scrollY - navHeight - 16;
   const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches || window.innerWidth <= MOBILE_MENU_BREAKPOINT;
   window.scrollTo({ top: Math.max(0, top), behavior: reduce ? "auto" : "smooth" });
-  const heading = target.querySelector("h2");
+  const heading = scrollTarget.querySelector("h2");
   heading?.setAttribute("tabindex", "-1");
   heading?.focus({ preventScroll: true });
 }
@@ -96,19 +105,25 @@ function setMobileMenu(open) {
 function toggleMenu() { setMobileMenu(!document.getElementById("site-nav")?.classList.contains("open")); }
 function closeMobileMenu() { setMobileMenu(false); }
 function scrollToLearningBlock(id) {
-  if (window.innerWidth <= MOBILE_MENU_BREAKPOINT) document.getElementById(id)?.scrollIntoView({ block: "start", behavior: "auto" });
+  if (window.innerWidth <= MOBILE_MENU_BREAKPOINT && document.getElementById("curiosidades")?.classList.contains("active")) document.getElementById(id)?.scrollIntoView({ block: "start", behavior: "auto" });
 }
 function restorePageFromHash() {
   const id = window.location.hash.slice(1) || "home";
-  const target = document.getElementById(id);
-  if (target?.classList.contains("page") && !target.classList.contains("active")) showPage(id, false);
+  const target = document.getElementById(resolvePageId(id));
+  if (target?.classList.contains("page")) showPage(id, false);
 }
-window.addEventListener("popstate", restorePageFromHash);
+// Mudanças de fragmento (incluindo voltar/avançar) já disparam hashchange.
 window.addEventListener("hashchange", restorePageFromHash);
+// Captura também erros nas imagens inseridas depois da abertura do site.
+document.addEventListener("error", event => {
+  if (event.target instanceof HTMLImageElement) event.target.classList.add("image-error");
+}, true);
 document.addEventListener("DOMContentLoaded", () => {
-  document.querySelectorAll("img").forEach(img => img.addEventListener("error", () => img.classList.add("image-error")));
+  document.querySelectorAll("img").forEach(img => {
+    if (img.complete && img.naturalWidth === 0 && img.getAttribute("src")) img.classList.add("image-error");
+  });
   const id = window.location.hash.slice(1);
-  const valid = document.getElementById(id)?.classList.contains("page");
+  const valid = document.getElementById(resolvePageId(id))?.classList.contains("page");
   showPage(valid ? id : "home", false, Boolean(valid));
 });
 document.getElementById("site-nav")?.addEventListener("click", event => {
@@ -124,16 +139,22 @@ document.addEventListener("click", event => {
   if (!document.getElementById("site-nav")?.classList.contains("open")) return;
   if (!event.target.closest("#site-nav, .menu-toggle")) closeMobileMenu();
 });
+let resizeNavigationRaf = 0;
 function resizeMobileNavigation() {
-  if (window.innerWidth > MOBILE_MENU_BREAKPOINT) closeMobileMenu();
-  else if (document.getElementById("site-nav")?.classList.contains("open")) atualizarAlturaMenuMobile();
-  syncMobilePanels();
+  if (resizeNavigationRaf) return;
+  resizeNavigationRaf = requestAnimationFrame(() => {
+    resizeNavigationRaf = 0;
+    if (window.innerWidth > MOBILE_MENU_BREAKPOINT) closeMobileMenu();
+    else if (document.getElementById("site-nav")?.classList.contains("open")) atualizarAlturaMenuMobile();
+    syncMobilePanels();
+  });
 }
 window.addEventListener("resize", resizeMobileNavigation, { passive: true });
 window.visualViewport?.addEventListener("resize", resizeMobileNavigation, { passive: true });
 document.getElementById("notificacoes-botao")?.addEventListener("click", closeMobileMenu, true);
 const notificationsPanel = document.getElementById("notificacoes-painel");
 if (notificationsPanel) new MutationObserver(syncMobilePanels).observe(notificationsPanel, { attributes: true, attributeFilter: ["hidden"] });
+// --- Aprendizagem: funções auxiliares ---
 function shuffleArray(array) {
   for (let i = array.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
@@ -141,6 +162,7 @@ function shuffleArray(array) {
   }
   return array;
 }
+// --- Flashcards: conteúdo ---
 const flashcardDeck = [
   {
     "topic": "Plástico reciclado",
@@ -287,6 +309,7 @@ const flashcardDeck = [
     "answer": "Compare indicadores antes e depois, como consumo de água, gasto de energia e quantidade de resíduos gerados."
   }
 ];
+// --- Flashcards: interação ---
 let currentFlashcard = 0;
 let flashcardIsFlipped = false;
 function setFlashcardSide(flipped) {
@@ -354,6 +377,7 @@ function closeFlashcards() {
   document.getElementById("study-start").hidden = false;
   document.getElementById("study-start-button").focus({ preventScroll: true });
 }
+// --- Quiz: banco de questões ---
 const quizQuestions = [
   {
     q: "Qual vantagem dos blocos de plástico reciclado?",
@@ -454,7 +478,7 @@ const quizQuestions = [
     ],
     answer: 2
   },
-  
+
   {
     q: "O que significa empreender de forma sustentável?",
     options: [
@@ -656,6 +680,7 @@ const quizQuestions = [
     answer: 3
   }
 ];
+// --- Quiz: estado e interação ---
 const QUIZ_QUESTION_COUNT = 10;
 let activeQuizQuestions = [];
 let currentQuestion = 0;
@@ -664,7 +689,7 @@ let answered = false;
 let quizAdvanceTimer = null;
 const QUIZ_ADVANCE_DELAY = 1500;
 function updateTracker() {
-  document.getElementById("score-tracker").innerText =
+  document.getElementById("score-tracker").textContent =
     `Questão ${currentQuestion + 1} de ${activeQuizQuestions.length} • Pontos: ${score}`;
 }
 function startQuiz() {
@@ -673,7 +698,7 @@ function startQuiz() {
   currentQuestion = 0;
   score = 0;
   answered = false;
-  
+
   activeQuizQuestions = shuffleArray([...quizQuestions])
     .slice(0, Math.min(QUIZ_QUESTION_COUNT, quizQuestions.length));
   document.getElementById("quiz-start").hidden = true;
@@ -687,17 +712,17 @@ function showQuestion() {
   document.getElementById("quiz-feedback").hidden = true;
   updateTracker();
   const q = activeQuizQuestions[currentQuestion];
-  document.getElementById("q-text").innerText = q.q;
+  document.getElementById("q-text").textContent = q.q;
   let optsWithIndex = q.options.map((o, i) => ({ text: o, index: i }));
   optsWithIndex = shuffleArray(optsWithIndex);
   const correctIndexAfterShuffle = optsWithIndex.findIndex(opt => opt.index === q.answer);
   const opts = document.getElementById("q-options");
-  opts.innerHTML = "";
+  opts.replaceChildren();
   optsWithIndex.forEach((opt, pos) => {
     const div = document.createElement("button");
     div.type = "button";
     div.className = "option";
-    div.innerText = opt.text;
+    div.textContent = opt.text;
     const select = () => selectOption(pos, correctIndexAfterShuffle);
     div.onclick = select;
 
@@ -720,7 +745,7 @@ function selectOption(i, correctIndex) {
   const feedback = document.getElementById("quiz-feedback");
   feedback.textContent = i === correctIndex
     ? "Você acertou! Avançando automaticamente…"
-    : `Resposta correta: ${opts[correctIndex].innerText}`;
+    : `Resposta correta: ${opts[correctIndex].textContent}`;
   feedback.hidden = false;
   document.getElementById("next-btn").hidden = true;
   document.getElementById("finish-btn").hidden = true;
@@ -762,6 +787,7 @@ function resetQuiz() {
   document.getElementById("quiz-question").hidden = true;
   document.getElementById("quiz-start").hidden = false;
 }
+// --- Casos de sucesso: filtro ---
 function filtrarCasos(filtro, botao) {
   const casos = document.querySelectorAll("#lista-casos .caso-sucesso");
   const botoes = document.querySelectorAll(".filtro-caso");
