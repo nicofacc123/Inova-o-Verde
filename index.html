@@ -16,13 +16,13 @@
     })();
   </script>
   <title>Inovação Verde</title>
-  <link rel="icon" type="image/png" href="/imagens/inova.png?v=2">
- <link rel="apple-touch-icon" href="/imagens/inova.png?v=2">
+  <link rel="icon" type="image/png" href="imagens/inova.png?v=2">
+  <link rel="apple-touch-icon" href="imagens/inova.png?v=2">
 
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Montserrat:wght@700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=422c6e18188a">
+  <link rel="stylesheet" href="style.css?v=d55bcac34477">
 </head>
 <body>
 
@@ -537,6 +537,7 @@
       <div class="community-desktop-shell">
         <div class="community-rail">
       <div id="auth-guest" class="auth-guest" hidden>
+        <svg class="community-desktop-icon community-guest-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M5 21v-2a7 7 0 0 1 14 0v2"/></svg>
         <strong>Participe da comunidade</strong>
         <p>Entre ou crie uma conta para compartilhar suas ideias.</p>
         <div class="auth-guest-actions">
@@ -554,11 +555,19 @@
 
       <div id="publicacao-launcher" class="publicacao-launcher" hidden>
         <button type="button" id="btn-publicacao-plus" class="btn-publicacao-plus" aria-controls="criar-publicacao" aria-haspopup="dialog" aria-label="Criar publicação" aria-expanded="false">
+          <span class="community-create-prompt"><svg class="community-desktop-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M5 21v-2a7 7 0 0 1 14 0v2"/></svg><span>O que você quer compartilhar?</span></span>
           <span class="btn-publicacao-plus-icone" aria-hidden="true">+</span>
           <span class="btn-publicacao-plus-texto">Criar</span>
         </button>
       </div>
 
+        <div id="desktop-feed-navigation" class="desktop-feed-navigation">
+          <h3>Explorar</h3>
+          <div id="desktop-feed-order"></div>
+          <div id="desktop-feed-scope"></div>
+          <details id="desktop-feed-topics"><summary>Assuntos da comunidade</summary><div id="desktop-topic-slot"></div></details>
+        </div>
+        <button type="button" id="desktop-feed-top" class="desktop-feed-top"><svg class="community-desktop-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20V4m-6 6 6-6 6 6"/></svg> Voltar ao topo</button>
         <aside class="comunidade-assuntos" aria-label="Assuntos da comunidade">
           <h3>Explore assuntos</h3><p>Publicações que mencionam cada tema.</p>
           <button type="button" data-tema-feed="Sustentabilidade" aria-pressed="false"><span>Sustentabilidade</span><small data-tema-contagem="Sustentabilidade">—</small></button>
@@ -571,21 +580,26 @@
       <div class="feed-topo">
         <div>
           <span class="comunidade-tag">PUBLICAÇÕES</span>
-          <h3>Comunidade</h3>
+          <h3 tabindex="-1">Comunidade</h3>
         </div>
-
+        <div class="desktop-feed-search">
+          <label for="feed-busca">Pesquisar na comunidade</label>
+          <div class="desktop-feed-search-field"><svg class="community-desktop-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg><input id="feed-busca" type="search" placeholder="Buscar publicações ou @usuário" autocomplete="off" spellcheck="false" maxlength="100"></div>
+          <span id="feed-busca-status" class="desktop-search-status" role="status" aria-live="polite"></span>
+        </div>
         <div class="filtros-comunidade" aria-label="Ordenar publicações">
-          <button type="button" class="filtro-post ativo" data-order="recentes">Mais recentes</button>
-          <button type="button" class="filtro-post" data-order="populares">Mais populares</button>
-          <button type="button" class="filtro-post" data-order="curtidos">Mais curtidos</button>
+          <button type="button" class="filtro-post ativo" data-order="recentes" aria-pressed="true"><svg class="community-desktop-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>Mais recentes</span></button>
+          <button type="button" class="filtro-post" data-order="populares" aria-pressed="false"><svg class="community-desktop-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 17 6-6 4 4 8-8m-6 0h6v6"/></svg><span>Mais populares</span></button>
+          <button type="button" class="filtro-post" data-order="curtidos" aria-pressed="false"><svg class="community-desktop-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0l-1 1-1-1a5.5 5.5 0 0 0-7.8 7.8l8.8 8.7 8.8-8.7a5.5 5.5 0 0 0 0-7.8Z"/></svg><span>Mais curtidos</span></button>
         </div>
       </div>
 
+      <div id="desktop-compose-slot"></div>
       <div class="comunidade-layout">
         <div class="comunidade-coluna-feed">
           <div class="feed-controles" aria-label="Filtrar publicações">
-            <button type="button" id="feed-todos" aria-pressed="true">Todas</button>
-            <button type="button" id="feed-salvos" aria-pressed="false">Salvas neste dispositivo</button>
+            <button type="button" id="feed-todos" aria-pressed="true"><svg class="community-desktop-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M4 10h16"/></svg><span>Todas</span></button>
+            <button type="button" id="feed-salvos" aria-pressed="false"><svg class="community-desktop-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4h12v16l-6-4-6 4z"/></svg><span>Salvas neste dispositivo</span></button>
           </div>
           <p id="feed-filtro-vazio" class="feed-vazio" hidden>Nenhuma publicação neste filtro.</p>
           <div id="feed-comunidade">
@@ -1083,7 +1097,7 @@
     </form>
   </dialog>
 
-  <script src="script.js?v=fa354d3cd6f7"></script>
-  <script type="module" src="community.js?v=be5700ba0a2f"></script>
+  <script src="script.js?v=6916b47b2fae"></script>
+  <script type="module" src="community.js?v=11b1ea184d26"></script>
 </body>
 </html>

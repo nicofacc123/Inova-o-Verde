@@ -537,7 +537,7 @@ function abrirDestinoNotificacao(notificacao) {
   window.setTimeout(() => {
     const card = document.getElementById(`post-${notificacao.postId}`);
     if (!card) return;
-    soSalvos = false; temaFeed = ""; atualizarFiltrosFeed();
+    soSalvos = false; temaFeed = ""; limparBuscaFeed(); atualizarFiltrosFeed();
     card.scrollIntoView({
       behavior: "smooth",
       block: "center"
@@ -1663,7 +1663,7 @@ function renderizarPostsPerfil(posts) {
       window.showPage?.("comunidade");
       requestAnimationFrame(() => requestAnimationFrame(() => {
         const card = document.getElementById(`post-${post.id}`);
-        if (card) { soSalvos = false; temaFeed = ""; atualizarFiltrosFeed(); card.scrollIntoView({ block: "start", behavior: "instant" }); card.setAttribute("tabindex", "-1"); card.focus({ preventScroll: true }); }
+        if (card) { soSalvos = false; temaFeed = ""; limparBuscaFeed(); atualizarFiltrosFeed(); card.scrollIntoView({ block: "start", behavior: "instant" }); card.setAttribute("tabindex", "-1"); card.focus({ preventScroll: true }); }
       }));
     });
     perfilListaPosts.append(botao);
@@ -1770,10 +1770,17 @@ function lerSalvos() {
 }
 let soSalvos = false;
 let temaFeed = "";
+let buscaFeed = "";
+const campoBuscaFeed = document.getElementById("feed-busca");
+function limparBuscaFeed() {
+  buscaFeed = "";
+  if (campoBuscaFeed) campoBuscaFeed.value = "";
+}
 const normalizarBuscaFeed = texto => String(texto || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 function atualizarFiltrosFeed() {
   const salvos = lerSalvos();
   let visiveis = 0;
+  const termos = normalizarBuscaFeed(buscaFeed).replace(/@/g, "").split(/\s+/).filter(Boolean);
   for (const post of postsSalvos) {
     const card = cardsPorPost.get(post.id)?.card;
     if (!card) continue;
@@ -1781,11 +1788,19 @@ function atualizarFiltrosFeed() {
     const botao = card.querySelector(".post-salvar");
     botao?.setAttribute("aria-pressed", String(salvo));
     botao?.setAttribute("aria-label", salvo ? "Remover dos salvos" : "Salvar publicação neste dispositivo");
-    card.hidden = (soSalvos && !salvo) || (temaFeed && !normalizarBuscaFeed(`${post.titulo} ${post.texto}`).includes(normalizarBuscaFeed(temaFeed)));
+    const textoPost = normalizarBuscaFeed(`${post.titulo || ""} ${post.texto || ""}`);
+    const autorPost = normalizarBuscaFeed(`${obterNomePorUid(post.uid, post.autor || "")} ${obterUsernamePorUid(post.uid, "")}`);
+    const correspondeBusca = termos.every(termo => `${textoPost} ${autorPost}`.includes(termo));
+    card.hidden = Boolean((soSalvos && !salvo) || (temaFeed && !textoPost.includes(normalizarBuscaFeed(temaFeed))) || !correspondeBusca);
     if (!card.hidden) visiveis++;
   }
   const estado = document.getElementById("feed-filtro-vazio");
-  if (estado) estado.hidden = !postsSalvos.length || !!visiveis || (!soSalvos && !temaFeed);
+  if (estado) {
+    estado.hidden = !postsSalvos.length || !!visiveis || (!soSalvos && !temaFeed && !buscaFeed);
+    estado.textContent = buscaFeed ? "Nenhuma publicação corresponde à sua busca." : "Nenhuma publicação neste filtro.";
+  }
+  const statusBusca = document.getElementById("feed-busca-status");
+  if (statusBusca) statusBusca.textContent = buscaFeed && postsCarregados ? `${visiveis} ${visiveis === 1 ? "publicação encontrada" : "publicações encontradas"}` : "";
   document.getElementById("feed-salvos")?.setAttribute("aria-pressed", String(soSalvos));
   document.getElementById("feed-todos")?.setAttribute("aria-pressed", String(!soSalvos && !temaFeed));
   document.querySelectorAll("[data-tema-feed]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.temaFeed === temaFeed)));
@@ -1794,9 +1809,17 @@ function atualizarFiltrosFeed() {
   });
 }
 document.getElementById("feed-salvos")?.addEventListener("click", () => { soSalvos = !soSalvos; temaFeed = ""; atualizarFiltrosFeed(); });
-document.getElementById("feed-todos")?.addEventListener("click", () => { soSalvos = false; temaFeed = ""; atualizarFiltrosFeed(); });
+document.getElementById("feed-todos")?.addEventListener("click", () => { soSalvos = false; temaFeed = ""; limparBuscaFeed(); atualizarFiltrosFeed(); });
 document.querySelectorAll("[data-tema-feed]").forEach(b => b.addEventListener("click", () => { temaFeed = temaFeed === b.dataset.temaFeed ? "" : b.dataset.temaFeed; soSalvos = false; atualizarFiltrosFeed(); }));
-window.matchMedia("(max-width: 860px)").addEventListener("change", event => { if (event.matches && temaFeed) { temaFeed = ""; atualizarFiltrosFeed(); } });
+campoBuscaFeed?.addEventListener("input", () => {
+  buscaFeed = campoBuscaFeed.value.trim();
+  atualizarFiltrosFeed();
+});
+window.matchMedia("(max-width: 860px)").addEventListener("change", event => {
+  if (event.matches && (temaFeed || buscaFeed)) {
+    temaFeed = ""; limparBuscaFeed(); atualizarFiltrosFeed();
+  }
+});
 let ultimoLinkPost = "";
 function abrirPostCompartilhado() {
   const hash = location.hash;
@@ -1805,7 +1828,7 @@ function abrirPostCompartilhado() {
   const card = document.getElementById(hash.slice(1));
   ultimoLinkPost = hash;
   if (!card) { mostrarMensagem("Esta publicação não está disponível.", "aviso"); return; }
-  soSalvos = false; temaFeed = ""; atualizarFiltrosFeed();
+  soSalvos = false; temaFeed = ""; limparBuscaFeed(); atualizarFiltrosFeed();
   card.scrollIntoView({block: "center", behavior: "instant"});
   card.classList.add("post-destaque-notificacao");
   setTimeout(() => card.classList.remove("post-destaque-notificacao"), 1800);
@@ -1826,6 +1849,7 @@ filtrosComunidade?.addEventListener("click", event => {
   if (!botao || !filtrosComunidade.contains(botao)) return;
   document.querySelectorAll(".filtro-post").forEach(btn => {
     btn.classList.toggle("ativo", btn === botao);
+    btn.setAttribute("aria-pressed", String(btn === botao));
   });
   ordenacaoAtual = botao.dataset.order || "recentes";
 
@@ -3404,7 +3428,7 @@ function adminAbrirPost(postId) {
       mostrarMensagem("A publicação não está mais disponível.", "aviso");
       return;
     }
-    soSalvos = false; temaFeed = ""; atualizarFiltrosFeed();
+    soSalvos = false; temaFeed = ""; limparBuscaFeed(); atualizarFiltrosFeed();
     card.scrollIntoView({
       behavior: "smooth",
       block: "center"

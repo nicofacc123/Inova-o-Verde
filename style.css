@@ -4966,103 +4966,90 @@ body.comentarios-dialog-aberto { overflow: hidden !important; }
 }
 @media (prefers-reduced-motion: reduce) { #feed-comunidade .post-acoes button:active { transform: none; } }
 
-/* A estrutura adicional só organiza o desktop; no celular mantém o fluxo anterior. */
+/* Comunidade: organização exclusiva do desktop; o fluxo mobile permanece original. */
 .community-desktop-shell, .community-rail, .community-main { display: contents; }
+.desktop-feed-navigation, .desktop-feed-top, .desktop-feed-search, #desktop-compose-slot,
+.community-desktop-icon, .community-create-prompt { display: none; }
 @media (min-width: 861px) {
+  body[data-active-page="comunidade"] .hero { display: none; }
   body[data-active-page="comunidade"] .nav-shell { background: var(--surface); }
-  #comunidade { max-width: 1080px; margin-inline: auto; }
-  #comunidade .community-desktop-shell {
-    display: grid;
-    grid-template-columns: minmax(210px, 270px) minmax(0, 680px);
-    justify-content: center;
-    gap: clamp(20px, 3vw, 40px);
-    align-items: start;
-  }
-  #comunidade .community-rail {
-    display: grid;
-    gap: 12px;
-    min-width: 0;
-    position: sticky;
-    top: 90px;
-    max-height: calc(100dvh - 106px);
-    overflow-y: auto;
-    scrollbar-width: thin;
-    padding: 2px;
-  }
+  body[data-active-page="comunidade"] main { margin-top: 28px; }
+  #comunidade { max-width: 1000px; margin-inline: auto; scroll-margin-top: 90px; }
+  #comunidade .comunidade-topo { display: none; }
+  #comunidade .community-desktop-shell { display: grid; grid-template-columns: minmax(205px, 235px) minmax(0, 640px); justify-content: center; gap: clamp(24px, 3vw, 36px); align-items: start; }
+  #comunidade .community-rail { display: grid; gap: 12px; min-width: 0; align-self: start; }
   #comunidade .community-main { display: block; min-width: 0; }
   #comunidade .comunidade-layout { display: block; }
-  #comunidade #usuario-logado:not([hidden]) {
-    display: grid;
-    align-items: start;
-    justify-content: stretch;
-    gap: 14px;
-    margin: 0;
-    padding: 19px;
-    background: var(--surface);
-    border: 1px solid var(--line);
-    border-radius: 18px;
-  }
-  #comunidade #usuario-logado[hidden] { display: none !important; }
-  #comunidade #usuario-logado small { font-size: 12px; color: var(--muted); margin-bottom: 7px; }
-  #comunidade #nome-usuario { min-width: 0; overflow-wrap: anywhere; font-size: 18px; }
+  #comunidade .community-desktop-icon { display: inline-block; width: 18px; height: 18px; flex: 0 0 18px; vertical-align: middle; }
+  #comunidade #auth-guest:not([hidden]), #comunidade #usuario-logado:not([hidden]) { display: grid; gap: 10px; margin: 0; padding: 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 15px; }
+  #comunidade #auth-guest[hidden], #comunidade #usuario-logado[hidden] { display: none !important; }
+  #comunidade .community-guest-icon { width: 38px; height: 38px; padding: 8px; border-radius: 50%; background: var(--green-100); color: var(--theme-accent, var(--green-700)); }
+  #comunidade #auth-guest p { margin: 0; font-size: 12px; line-height: 1.5; }
+  #comunidade .auth-guest-actions { display: grid; gap: 5px; }
+  #comunidade .auth-guest-actions button { min-height: 38px; padding: 8px; }
+  #comunidade .auth-guest-login { border: 0; background: transparent; }
+  #comunidade #usuario-logado small { font-size: 11px; color: var(--muted); margin-bottom: 5px; }
+  #comunidade #nome-usuario { min-width: 0; overflow-wrap: anywhere; font-size: 17px; }
   #comunidade .usuario-logado-nome-linha { flex-wrap: wrap; max-width: 100%; }
-  #comunidade #btn-sair { justify-self: start; padding: 8px 11px; border: 1px solid var(--line); font-size: 12px; background: var(--surface); }
-  #comunidade .publicacao-launcher { margin: 0; }
-  #comunidade .btn-publicacao-plus { display: flex; align-items: center; justify-content: center; gap: 9px; width: 100% !important; min-height: 48px; padding: 12px !important; border-radius: 13px !important; box-shadow: none; font-size: 14px !important; }
-  #comunidade .btn-publicacao-plus-texto { display: inline; font-size: 0; }
-  #comunidade .btn-publicacao-plus-texto::after { content: "Criar publicação"; font-size: 14px; }
-  #comunidade .btn-publicacao-plus-icone { font-size: 22px; }
-  #comunidade .comunidade-assuntos { position: static; padding: 19px; border-radius: 18px; }
-  #comunidade .comunidade-assuntos h3 { font-size: 16px; letter-spacing: -.02em; }
-  #comunidade .comunidade-assuntos p { font-size: 12px; margin-bottom: 14px; }
-  #comunidade .comunidade-assuntos button { border: 0; border-radius: 9px; padding: 11px 8px; font-size: 13px; margin: 2px 0; }
+  #comunidade #btn-sair { justify-self: start; padding: 7px 10px; border: 1px solid var(--line); font-size: 12px; background: var(--surface); }
+  #comunidade .desktop-feed-navigation { display: grid; gap: 5px; padding: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 15px; }
+  #comunidade .desktop-feed-navigation h3 { font-size: 14px; color: var(--ink); margin: 4px 8px 6px; }
+  #comunidade .filtros-comunidade, #comunidade .feed-controles { display: grid; gap: 3px; margin: 0; padding: 0; border: 0; background: transparent; }
+  #comunidade .feed-controles { padding-top: 7px; border-top: 1px solid var(--line); }
+  #comunidade .filtro-post, #comunidade .feed-controles button { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; min-height: 36px; padding: 8px; border: 0; border-radius: 9px; background: transparent; color: var(--text); font-size: 13px; }
+  #comunidade .filtro-post.ativo, #comunidade .feed-controles button[aria-pressed="true"] { color: var(--theme-accent, var(--green-900)); background: var(--green-100); }
+  #comunidade .filtro-post:hover, #comunidade .feed-controles button:hover { background: var(--theme-subtle, var(--green-50)); }
+  #comunidade .desktop-feed-navigation details { border-top: 1px solid var(--line); padding-top: 7px; }
+  #comunidade .desktop-feed-navigation summary { color: var(--muted); font-size: 12px; padding: 8px; cursor: pointer; }
+  #comunidade .comunidade-assuntos { position: static; padding: 0; border: 0; background: transparent; }
+  #comunidade .comunidade-assuntos h3, #comunidade .comunidade-assuntos p { display: none; }
+  #comunidade .comunidade-assuntos button { border: 0; border-radius: 8px; padding: 7px 8px; font-size: 12px; }
   #comunidade .comunidade-assuntos button:hover, #comunidade .comunidade-assuntos button[aria-pressed="true"] { background: var(--green-100); }
-  #comunidade .comunidade-assuntos button span::before { content: "#"; color: var(--theme-accent, var(--green-700)); margin-right: 7px; font-weight: 700; }
-  #comunidade .comunidade-assuntos small { background: var(--background); padding: 3px 7px; border-radius: 6px; }
-  #comunidade .feed-topo { display: grid; align-items: start; justify-content: stretch; gap: 18px; margin: 0 0 12px; scroll-margin-top: 90px; }
-  #comunidade .feed-topo .comunidade-tag { font-size: 10px; letter-spacing: .12em; }
-  #comunidade .feed-topo h3 { color: var(--ink); font-size: 30px; line-height: 1.15; letter-spacing: -.04em; margin: 4px 0 0; }
-  #comunidade .filtros-comunidade {
-    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px;
-    border: 1px solid var(--line); border-radius: 13px; background: var(--surface); padding: 5px;
-  }
-  #comunidade .filtro-post { min-height: 40px; border: 0; background: transparent; font-size: 13px; padding: 8px; border-radius: 9px; color: var(--text); }
-  #comunidade .filtro-post.ativo { color: var(--theme-accent, var(--green-900)); background: var(--green-100); }
-  #comunidade .filtro-post:not(.ativo):hover { background: var(--background); }
-  #comunidade .feed-controles { gap: 16px; margin: 0 0 12px; border-bottom: 1px solid var(--line); }
-  #comunidade .feed-controles button { padding: 8px 2px 11px; min-height: 40px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent; font-size: 13px; }
-  #comunidade .feed-controles button[aria-pressed="true"] { color: var(--theme-accent, var(--green-700)); background: transparent; border-bottom-color: var(--green-600); }
-  #feed-comunidade { gap: 16px; }
-  #feed-comunidade .post-comunidade { padding: 22px; border-radius: 18px; border-color: var(--line); box-shadow: var(--shadow-sm); }
-  #feed-comunidade .post-cabecalho { margin-bottom: 15px; align-items: center; }
-  #feed-comunidade .post-avatar { width: 42px; height: 42px; }
+  #comunidade .desktop-feed-top { display: flex; align-items: center; justify-content: center; gap: 7px; padding: 8px; border: 0; background: transparent; color: var(--muted); font: 600 12px/1.3 Inter, sans-serif; cursor: pointer; }
+  #comunidade .desktop-feed-top:hover { color: var(--theme-accent, var(--green-700)); }
+  #comunidade .feed-topo { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 12px; margin: 0 0 14px; scroll-margin-top: 90px; }
+  #comunidade .feed-topo .comunidade-tag { display: none; }
+  #comunidade .feed-topo h3 { color: var(--ink); font-size: 26px; line-height: 1.2; letter-spacing: -.035em; margin: 0; }
+  #comunidade .desktop-feed-search { display: grid; flex: 1 1 235px; max-width: 315px; gap: 4px; position: relative; }
+  #comunidade .desktop-feed-search label { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; white-space: nowrap; }
+  #comunidade .desktop-feed-search-field { display: flex; align-items: center; gap: 8px; padding: 0 12px; border: 1px solid var(--line); border-radius: 11px; background: var(--surface); color: var(--muted); }
+  #comunidade .desktop-feed-search-field:focus-within { border-color: var(--green-600); }
+  #comunidade #feed-busca { border: 0; outline: 0; width: 100%; min-width: 0; height: 40px; padding: 0; background: transparent; color: var(--ink); font: 400 13px/1.3 Inter, sans-serif; }
+  #comunidade .desktop-search-status { font-size: 11px; color: var(--muted); }
+  #comunidade .desktop-search-status:empty { display: none; }
+  #comunidade #desktop-compose-slot { display: block; }
+  #comunidade .publicacao-launcher { margin: 0 0 14px; }
+  #comunidade .btn-publicacao-plus { display: flex; align-items: center; justify-content: flex-start; gap: 9px; width: 100% !important; min-height: 57px; padding: 11px 15px !important; border-radius: 14px !important; border: 1px solid var(--line); background: var(--surface); color: var(--theme-accent, var(--green-700)); box-shadow: none; font-size: 13px !important; transform: none; }
+  #comunidade .btn-publicacao-plus:hover { border-color: var(--green-600); }
+  #comunidade .community-create-prompt { display: flex; flex: 1; align-items: center; gap: 10px; text-align: left; color: var(--muted); font-weight: 500; }
+  #comunidade .community-create-prompt svg { width: 32px; height: 32px; flex: 0 0 32px; padding: 7px; border-radius: 50%; background: var(--green-100); color: var(--theme-accent, var(--green-700)); }
+  #comunidade .btn-publicacao-plus-texto { display: inline; font-size: 13px; }
+  #comunidade .btn-publicacao-plus-icone { font-size: 21px; }
+  #feed-comunidade { gap: 12px; }
+  #feed-comunidade .post-comunidade { padding: 18px; border-radius: 15px; border-color: var(--line); box-shadow: none; scroll-margin-top: 90px; }
+  #feed-comunidade .post-cabecalho { margin-bottom: 12px; align-items: center; }
+  #feed-comunidade .post-avatar { width: 38px; height: 38px; }
   #feed-comunidade .post-autor strong { font-size: 14px; color: var(--ink); }
-  #feed-comunidade .post-menu-botao { border-radius: 10px; color: var(--muted); }
-  #feed-comunidade .post-comunidade h4 { font-size: 20px; line-height: 1.35; color: var(--ink); letter-spacing: -.025em; margin-bottom: 8px; }
-  #feed-comunidade .post-texto { font-size: 15px; line-height: 1.65; overflow-wrap: anywhere; }
-  /* Prévia compacta no PC; a imagem completa continua acessível ao clicar. */
-  #feed-comunidade .post-imagem-miniatura {
-    display: block; width: fit-content !important; max-width: min(100%, 420px) !important;
-    margin: 14px 0 0 !important; padding: 0;
-    border: 0; border-radius: 12px; background: transparent;
-  }
-  #feed-comunidade .post-imagem {
-    width: auto !important; height: auto !important; max-width: 100% !important;
-    max-height: 280px !important; aspect-ratio: auto !important; object-fit: contain !important;
-    margin: 0 !important; border: 1px solid var(--line); border-radius: 12px; background: transparent;
-  }
-  #feed-comunidade .post-acoes { gap: 9px !important; margin-top: 16px !important; padding-top: 12px !important; flex-wrap: wrap; }
-  #feed-comunidade .controle-votos { background: var(--background); border: 1px solid var(--line); padding: 3px; border-radius: 12px; gap: 2px; }
-  #feed-comunidade .post-acoes .botao-voto, #feed-comunidade .post-acoes .btn-comentar, #feed-comunidade .post-acoes .post-acao-icone { min-height: 38px !important; padding: 6px 10px !important; font-size: 13px; }
-  #feed-comunidade .post-acoes .feed-icon { width: 19px; height: 19px; }
-  #feed-comunidade .post-acoes button:focus-visible, #feed-comunidade .post-imagem-miniatura:focus-visible, #comunidade .community-rail button:focus-visible { outline: 2px solid var(--green-600); outline-offset: 2px; }
+  #feed-comunidade .post-menu-botao { border-radius: 9px; color: var(--muted); }
+  #feed-comunidade .post-comunidade h4 { font-size: 18px; line-height: 1.35; color: var(--ink); letter-spacing: -.02em; margin-bottom: 7px; }
+  #feed-comunidade .post-texto { font-size: 14px; line-height: 1.65; overflow-wrap: anywhere; }
+  /* Moldura discreta e tamanho máximo preservado; ampliação continua disponível. */
+  #feed-comunidade .post-imagem-miniatura { display: grid; place-items: center; width: 100% !important; max-width: 100% !important; margin: 12px 0 0 !important; padding: 8px; border: 1px solid var(--line); border-radius: 11px; background: var(--background); }
+  #feed-comunidade .post-imagem { width: auto !important; height: auto !important; max-width: min(100%, 420px) !important; max-height: 240px !important; aspect-ratio: auto !important; object-fit: contain !important; margin: 0 !important; border: 0; border-radius: 8px; background: transparent; }
+  #feed-comunidade .post-acoes { gap: 5px !important; margin-top: 12px !important; padding-top: 8px !important; flex-wrap: wrap; }
+  #feed-comunidade .controle-votos { background: transparent; border: 0; padding: 0; gap: 2px; }
+  #feed-comunidade .post-acoes .botao-voto, #feed-comunidade .post-acoes .btn-comentar, #feed-comunidade .post-acoes .post-acao-icone { min-height: 36px !important; min-width: 36px !important; padding: 6px 8px !important; font-size: 12px; }
+  #feed-comunidade .post-acoes .feed-icon { width: 18px; height: 18px; }
+  #feed-comunidade .post-acoes button:focus-visible, #feed-comunidade .post-imagem-miniatura:focus-visible, #comunidade button:focus-visible, #comunidade summary:focus-visible { outline: 2px solid var(--green-600); outline-offset: 2px; }
   #feed-comunidade .post-acao-icone:hover, #feed-comunidade .botao-voto:not(.ativo):hover { background: var(--theme-subtle, var(--green-50)); }
 }
+@media (min-width: 861px) and (min-height: 700px) {
+  #comunidade .community-rail { position: sticky; top: 88px; }
+  #comunidade .community-rail:has(details[open]) { position: static; }
+}
 @media (min-width: 861px) and (max-width: 1000px) {
-  #comunidade .community-desktop-shell { grid-template-columns: 210px minmax(0, 1fr); gap: 18px; }
-  #comunidade .comunidade-assuntos, #comunidade #usuario-logado:not([hidden]) { padding: 14px; }
-  #feed-comunidade .post-comunidade { padding: 17px; }
-  #feed-comunidade .post-acoes { gap: 4px !important; }
+  #comunidade .community-desktop-shell { grid-template-columns: 205px minmax(0, 1fr); gap: 20px; }
+  #feed-comunidade .post-comunidade { padding: 16px; }
 }
 
 /* Acesso à comunidade: janela nativa, sem formulário solto no feed. */

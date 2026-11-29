@@ -878,3 +878,35 @@ function filtrarCasos(filtro, botao) {
   }
   mensagemVazia.hidden = quantidadeVisivel !== 0;
 }
+
+
+// Comunidade desktop: reposiciona os controles existentes sem duplicar ações ou IDs.
+(() => {
+  const desktop = window.matchMedia("(min-width: 861px)");
+  const destinos = [
+    [".filtros-comunidade", "#desktop-feed-order"],
+    [".feed-controles", "#desktop-feed-scope"],
+    ["#publicacao-launcher", "#desktop-compose-slot"],
+    [".comunidade-assuntos", "#desktop-topic-slot"]
+  ].map(([origem, destino]) => {
+    const elemento = document.querySelector(origem);
+    const alvo = document.querySelector(destino);
+    if (!elemento || !alvo) return null;
+    const marcador = document.createComment("posição mobile: " + origem);
+    elemento.before(marcador);
+    return { elemento, alvo, marcador };
+  }).filter(Boolean);
+  function organizarComunidade() {
+    for (const { elemento, alvo, marcador } of destinos) {
+      if (desktop.matches) alvo.append(elemento);
+      else marcador.after(elemento);
+    }
+  }
+  organizarComunidade();
+  desktop.addEventListener("change", organizarComunidade);
+  document.getElementById("desktop-feed-top")?.addEventListener("click", () => {
+    const alvo = document.querySelector("#comunidade .feed-topo");
+    alvo?.scrollIntoView({ block: "start", behavior: "instant" });
+    alvo?.querySelector("h3")?.focus({ preventScroll: true });
+  });
+})();
