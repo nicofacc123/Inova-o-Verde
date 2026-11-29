@@ -53,6 +53,7 @@ function closeMobilePanels(restoreFocus = false) {
 }
 function resolvePageId(id) {
   if (id.startsWith("post-")) return "comunidade";
+  if (id.startsWith("perfil/")) return "perfil-publico";
   return ({ noticias: "home", links: "praticas" })[id] || id;
 }
 function showPage(pageId, updateHash = true, scroll = true) {
@@ -74,19 +75,20 @@ function showPage(pageId, updateHash = true, scroll = true) {
   document.querySelectorAll(".page").forEach(page => page.classList.toggle("active", page === target));
   document.body.dataset.activePage = pageId;
   document.querySelectorAll("#site-nav a").forEach(a => {
-    const active = a.dataset.page === pageId;
+    const active = a.dataset.page === (pageId === "perfil-publico" ? "comunidade" : pageId);
     a.classList.toggle("active-tab", active);
     if (active) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");
     if (active) document.getElementById("mobile-page-label").textContent = a.textContent;
   });
   document.querySelectorAll("#mobile-bottom-nav a[data-page]").forEach(link => {
-    const active = link.dataset.page === pageId;
+    const active = link.dataset.page === (pageId === "perfil-publico" ? "comunidade" : pageId);
     link.classList.toggle("active-tab", active);
     if (active) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   });
   if (pageId === "perfil") document.getElementById("mobile-page-label").textContent = "Meu perfil";
+  if (pageId === "perfil-publico") document.getElementById("mobile-page-label").textContent = "Perfil público";
   if (updateHash && window.location.hash !== `#${requestedId}`) {
     if ((editorAberto && location.hash === "#criar") || (perfilAberto && location.hash === "#editar-perfil")) history.replaceState(null, "", `#${requestedId}`);
     else history.pushState(null, "", `#${requestedId}`);
@@ -155,7 +157,13 @@ function restorePageFromHash() {
     return;
   }
   const target = document.getElementById(resolvePageId(id));
-  if (target?.classList.contains("page")) showPage(id, false);
+  if (target?.classList.contains("page")) {
+    const pos = resolvePageId(id) === "comunidade" ? history.state?.ivProfileScroll : null;
+    showPage(id, false, pos == null);
+    if (pos != null) requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (document.body.dataset.activePage === "comunidade") window.scrollTo({top: pos, behavior: "instant"});
+    }));
+  }
 }
 // Mudanças de fragmento (incluindo voltar/avançar) já disparam hashchange.
 window.addEventListener("hashchange", restorePageFromHash);

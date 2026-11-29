@@ -22,7 +22,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Montserrat:wght@700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=233d1f1c84f0">
+  <link rel="stylesheet" href="style.css?v=30792f126464">
 
   <!-- SEO e compartilhamento -->
   <link rel="canonical" href="https://inovacaoverde.com.br/">
@@ -686,6 +686,28 @@
       </div>
     </section>
 
+    <section id="perfil-publico" class="page" aria-label="Perfil público">
+      <div class="public-profile-shell">
+        <div class="public-profile-toolbar"><button type="button" id="public-profile-back" class="public-profile-button">← Voltar à comunidade</button><h2>Perfil público</h2></div>
+        <p id="public-profile-status" class="public-profile-status" role="status">Carregando perfil…</p>
+        <div id="public-profile-content" hidden>
+          <article class="public-profile-card">
+            <div class="public-profile-banner" aria-hidden="true"><svg viewBox="0 0 600 120" preserveAspectRatio="xMidYMid slice"><path d="M0 120Q160 0 290 120" fill="#286e4a"/><circle cx="590" cy="0" r="128" fill="#2f8053"/><circle cx="490" cy="142" r="108" fill="#398760"/><path d="M496 94Q449 17 532 27Q540 74 496 94M496 94Q488 55 532 27" stroke="#9ad2ad" stroke-width="2.5" fill="none"/></svg></div>
+            <div class="public-profile-body">
+              <div class="public-profile-identity"><div id="public-profile-avatar" class="public-profile-avatar" aria-hidden="true"></div><div class="public-profile-name"><div class="public-profile-name-line"><h3 id="public-profile-name"></h3><span id="public-profile-verified"></span></div><p id="public-profile-handle"></p></div><div class="public-profile-actions"><button type="button" id="public-profile-share" class="public-profile-button">Compartilhar</button><button type="button" id="public-profile-edit" class="public-profile-button" hidden>Editar perfil</button></div></div>
+              <p id="public-profile-member" class="public-profile-member" hidden></p>
+              <div class="perfil-estatisticas"><div><strong id="public-profile-posts">—</strong><span>Publicações</span></div><div><strong id="public-profile-likes">—</strong><span>Curtidas recebidas</span></div><div><strong id="public-profile-comments">—</strong><span>Comentários recebidos</span></div></div>
+              <p id="public-profile-stats-status" class="public-profile-member" role="status"></p>
+            </div>
+          </article>
+          <div class="public-profile-tabs" aria-label="Seções do perfil"><button type="button" id="public-profile-tab-posts" aria-pressed="true">Publicações</button><button type="button" id="public-profile-tab-about" aria-pressed="false">Sobre</button></div>
+          <div id="public-profile-post-list" class="public-profile-post-list"></div>
+          <button type="button" id="public-profile-more" class="public-profile-button" hidden>Ver mais publicações</button>
+          <div id="public-profile-about" class="public-profile-card public-profile-about" hidden><h3>Sobre</h3><p id="public-profile-about-text"></p><p class="public-profile-member">Somente informações públicas do perfil são exibidas aqui.</p></div>
+        </div>
+      </div>
+    </section>
+
   </main>
 
   <footer>
@@ -1121,7 +1143,7 @@
     </form>
   </dialog>
 
-  <script src="script.js?v=24ff5a554bd7"></script>
-  <script type="module" src="community.js?v=35b4fdb73a81"></script>
+  <script src="script.js?v=ca5151ec405d"></script>
+  <script type="module" src="community.js?v=de744e226b8d"></script>
 </body>
 </html>

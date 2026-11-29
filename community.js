@@ -1145,6 +1145,7 @@ onAuthStateChanged(auth, async usuario => {
   if ((auth.currentUser?.uid || null) !== (usuario?.uid || null)) return;
   authResolvido = true;
   atualizarInterfaceUsuario(usuario);
+  publicProfileRender();
   atualizarPainelAdmin(usuario);
   iniciarNotificacoes(usuario);
   const adminAtual = obterAdminAtual(usuario);
@@ -1202,6 +1203,7 @@ function atualizarInterfaceUsuario(usuario) {
 }
 
 onSnapshot(collection(db, "usuarios"), snapshot => {
+  publicProfileUsersReady = true; publicProfileUsersError = false;
   let perfilMudou = false;
   for (const mudanca of snapshot.docChanges()) {
     const item = mudanca.doc;
@@ -1219,11 +1221,13 @@ onSnapshot(collection(db, "usuarios"), snapshot => {
   comentariosAbertos.forEach((elemento, postId) => {
     if (elemento?.isConnected) carregarComentarios(postId, elemento);
   });
-}, erro => console.error("Erro ao carregar perfis:", erro));
+  publicProfileRender();
+}, erro => { publicProfileUsersReady = true; publicProfileUsersError = true; publicProfileRender(); console.error("Erro ao carregar perfis:", erro); });
 
 onSnapshot(collection(db, "adminsPublicos"), snapshot => {
   adminUidsPublicos.clear();
   snapshot.forEach(item => adminUidsPublicos.add(item.id));
+  publicProfileRender();
   agendarRenderPosts();
   comentariosAbertos.forEach((elemento, postId) => {
     if (elemento?.isConnected) carregarComentarios(postId, elemento);
@@ -1901,11 +1905,13 @@ filtrosComunidade?.addEventListener("click", event => {
 
 const consultaPosts = query(collection(db, "posts"), orderBy("criadoEm", "desc"));
 onSnapshot(consultaPosts, snapshot => {
-  postsCarregados = true;
+  postsCarregados = true; publicProfilePostsError = false;
   postsSalvos = snapshot.docs.map(item => ({ id: item.id, ...item.data() }));
   atualizarAtividadesPerfil();
   agendarRenderPosts();
+  publicProfileRender();
 }, erro => {
+  publicProfilePostsError = true; publicProfileRender();
   console.error("Erro ao carregar feed:", erro);
   if (!cardsPorPost.size) feed.textContent = "Não foi possível carregar as publicações. Tente novamente mais tarde.";
   if (!postsCarregados) perfilListaPosts.textContent = "Não foi possível carregar suas publicações.";
@@ -2039,7 +2045,7 @@ function renderizarPosts() {
 // A navegação notifica o módulo sem depender de um novo acesso ao Firebase.
 document.addEventListener("site:pagechange", event => {
   if (event.detail.page === "comunidade") { agendarRenderPosts(); }
-  else fecharComentariosAtivos();
+  else { ultimoLinkPost = ""; fecharComentariosAtivos(); }
 });
 
 function criarCardPost(post) {
@@ -2082,6 +2088,9 @@ function criarCardPost(post) {
   meta.append(usernameAutor, data);
   autorArea.append(autorLinha, meta);
   cabecalho.append(avatar, autorArea);
+  publicProfileTrigger(avatar, post.uid);
+  publicProfileTrigger(autor, post.uid);
+  publicProfileTrigger(usernameAutor, post.uid);
 
   const postMenuWrap = document.createElement("div");
   postMenuWrap.className = "post-menu-wrap";
@@ -2421,7 +2430,7 @@ function observarReacoes(postId, card, votacao) {
     });
     const score = likes - dislikes;
     const stats = obterEstatisticas(postId);
-    stats.likes = likes;
+    stats.likes = likes; stats.publicLikesReady = true;
     stats.dislikes = dislikes;
     stats.score = score;
     votacao.contadorLikes.textContent = String(likes);
@@ -2455,6 +2464,8 @@ function aplicarContagemComentarios(postId, card, contador) {
   agendarReordenacao();
 }
 async function recontarRespostasPost(postId, comentariosDocs, versao, card, contador) {
+  let publicCountOk = true;
+  obterEstatisticas(postId).publicCommentsReady = false;
   for (let indice = 0; indice < comentariosDocs.length; indice++) {
     if (versaoContagemComentarios.get(postId) !== versao) return;
     const comentarioId = comentariosDocs[indice].id;
@@ -2473,6 +2484,7 @@ async function recontarRespostasPost(postId, comentariosDocs, versao, card, cont
       if (versaoContagemComentarios.get(postId) !== versao) return;
       respostasPorComentario.set(chave, snapshot.size);
     } catch (erro) {
+      publicCountOk = false;
       console.error("Erro ao contar respostas:", erro);
       if (versaoContagemComentarios.get(postId) !== versao) return;
       respostasPorComentario.set(chave, 0);
@@ -2484,6 +2496,7 @@ async function recontarRespostasPost(postId, comentariosDocs, versao, card, cont
   }
   if (versaoContagemComentarios.get(postId) === versao) {
     aplicarContagemComentarios(postId, card, contador);
+    obterEstatisticas(postId).publicCommentsReady = publicCountOk;
   }
 }
 function atualizarContagemComentariosPost(postId) {
@@ -2784,6 +2797,8 @@ async function carregarRespostasDoComentario(
         resposta.autor || "Usuário"
       );
       nomeLinha.appendChild(nome);
+      publicProfileTrigger(avatar, resposta.uid);
+      publicProfileTrigger(nome, resposta.uid);
       if (uidEhAdminPublico(resposta.uid)) {
         nomeLinha.appendChild(criarSeloVerificado());
       }
@@ -2967,6 +2982,8 @@ async function carregarComentarios(postId, elemento) {
         comentario.autor || "Usuário"
       );
       nomeLinha.appendChild(nome);
+      publicProfileTrigger(avatar, comentario.uid);
+      publicProfileTrigger(nome, comentario.uid);
       if (uidEhAdminPublico(comentario.uid)) {
         nomeLinha.appendChild(criarSeloVerificado());
       }
@@ -4523,3 +4540,155 @@ function renderizarAdminNoticias() {
   });
 }
 
+
+
+// --- Perfil público: lê apenas campos públicos do cache já utilizado pelo feed. ---
+let publicProfileUsersReady = false, publicProfileUsersError = false, publicProfilePostsError = false;
+let publicProfileRoute = "", publicProfileUid = "", publicProfileLimit = 6, publicProfileTab = "posts";
+let publicProfileStatsKey = "", publicProfileStatsVersion = 0;
+let publicProfileStatsResult = null;
+const pp = id => document.getElementById(`public-profile-${id}`);
+function publicProfileLink(uid) {
+  // UID como identificador estável, mesmo que o usuário altere seu @.
+  return `perfil/uid/${encodeURIComponent(uid)}`;
+}
+function publicProfileTrigger(el, uid) {
+  if (!el || !uid) return;
+  el.classList.add("public-profile-trigger");
+  el.setAttribute("role", "link");
+  el.tabIndex = 0;
+  el.setAttribute("aria-label", "Abrir perfil do autor");
+  const abrir = event => {
+    event.preventDefault(); event.stopPropagation();
+    fecharComentariosAtivos();
+    const fromFeed = document.body.dataset.activePage === "comunidade";
+    if (fromFeed) history.replaceState({...history.state, ivProfileScroll: window.scrollY}, "", location.href);
+    window.showPage?.(publicProfileLink(uid));
+    if (fromFeed && document.body.dataset.activePage === "perfil-publico") history.replaceState({...history.state, ivProfileFromFeed:true}, "", location.href);
+  };
+  el.addEventListener("click", abrir);
+  el.addEventListener("keydown", event => { if (event.key === "Enter" || event.key === " ") abrir(event); });
+}
+function publicProfileSelectTab(tab) {
+  publicProfileTab = tab;
+  pp("tab-posts").setAttribute("aria-pressed", String(tab === "posts"));
+  pp("tab-about").setAttribute("aria-pressed", String(tab === "about"));
+  pp("post-list").hidden = tab !== "posts";
+  pp("about").hidden = tab !== "about";
+  pp("more").hidden = tab !== "posts" || postsSalvos.filter(p => p.uid === publicProfileUid).length <= publicProfileLimit;
+}
+function publicProfileRender() {
+  if (document.body.dataset.activePage !== "perfil-publico") return;
+  const route = location.hash.slice(1);
+  if (route !== publicProfileRoute) {
+    publicProfileRoute = route; publicProfileUid = ""; publicProfileLimit = 6; publicProfileTab = "posts";
+    publicProfileStatsKey = ""; publicProfileStatsVersion++; publicProfileStatsResult = null;
+  }
+  let uid = "";
+  try {
+    if (route.startsWith("perfil/uid/")) uid = decodeURIComponent(route.slice(11));
+    else if (route.startsWith("perfil/")) {
+      const username = decodeURIComponent(route.slice(7)).toLowerCase();
+      for (const [id, perfil] of perfisUsuarios) if (normalizarUsername(perfil.username) === username) { uid = id; break; }
+    }
+  } catch (_) {}
+  const perfil = obterPerfil(uid);
+  const posts = uid ? postsSalvos.filter(p => p.uid === uid) : [];
+  if (!perfil && !posts.length) {
+    pp("content").hidden = true; pp("status").hidden = false;
+    pp("status").textContent = !publicProfileUsersReady || (!postsCarregados && !publicProfilePostsError) ? "Carregando perfil…" : publicProfileUsersError || publicProfilePostsError ? "Não foi possível carregar este perfil. Tente novamente mais tarde." : "Este perfil não está disponível.";
+    return;
+  }
+  publicProfileUid = uid;
+  pp("status").hidden = true; pp("content").hidden = false;
+  const nome = obterNomePorUid(uid, posts[0]?.autor || "Usuário");
+  pp("name").textContent = nome;
+  const handle = obterUsernamePorUid(uid, "");
+  pp("handle").textContent = handle ? `@${handle}` : "Membro da comunidade";
+  aplicarAvatar(pp("avatar"), uid, nome);
+  pp("verified").replaceChildren(); if (uidEhAdminPublico(uid)) pp("verified").append(criarSeloVerificado());
+  const membro = perfil?.criadoEm?.toDate?.();
+  pp("member").hidden = !membro;
+  pp("member").textContent = membro ? `Membro desde ${membro.toLocaleDateString("pt-BR", {month:"long",year:"numeric"})}` : "";
+  pp("edit").hidden = auth.currentUser?.uid !== uid;
+  pp("about-text").textContent = membro ? `Participa da comunidade Inovação Verde desde ${membro.toLocaleDateString("pt-BR", {month:"long",year:"numeric"})}.` : "Membro da comunidade Inovação Verde.";
+  pp("posts").textContent = postsCarregados ? String(posts.length) : "—";
+  pp("post-list").replaceChildren();
+  if (!posts.length) {
+    const vazio = document.createElement("p"); vazio.className = "public-profile-status";
+    vazio.textContent = postsCarregados ? "Ainda não há publicações neste perfil." : publicProfilePostsError ? "Não foi possível carregar as publicações." : "Carregando publicações…";
+    pp("post-list").append(vazio);
+  }
+  for (const post of posts.slice(0,publicProfileLimit)) {
+    const link = document.createElement("a"); link.className = "public-profile-post"; link.href = `#post-${post.id}`;
+    const meta = document.createElement("small"); meta.textContent = tempoRelativo(post.criadoEm);
+    const titulo = document.createElement("h3"); titulo.textContent = post.titulo || "Publicação";
+    const texto = document.createElement("p"); texto.textContent = post.texto || "";
+    link.append(meta,titulo,texto);
+    if (post.imagem) { const img = document.createElement("img"); img.src = post.imagem; img.alt = "Imagem da publicação"; img.loading = "lazy"; link.append(img); }
+    const rodape = document.createElement("div"); rodape.className = "public-profile-post-footer";
+    const info = document.createElement("small"); info.dataset.publicProfilePost = post.id;
+    const ver = document.createElement("small"); ver.textContent = "Abrir publicação →"; rodape.append(info,ver); link.append(rodape);
+    link.addEventListener("click", event => { if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button > 0) return; event.preventDefault(); window.showPage?.(`post-${post.id}`); });
+    pp("post-list").append(link);
+  }
+  publicProfileSelectTab(publicProfileTab);
+  publicProfileLoadStats(uid,posts);
+}
+function publicProfileDisplayStats() {
+  const r = publicProfileStatsResult;
+  pp("likes").textContent = r?.likes ?? "—"; pp("comments").textContent = r?.comments ?? "—";
+  pp("stats-status").textContent = r ? (r.incomplete ? "Algumas estatísticas não estão disponíveis." : "Comentários incluem respostas.") : "Carregando estatísticas…";
+  pp("post-list").querySelectorAll("[data-public-profile-post]").forEach(el => {
+    const stat = r?.byPost.get(el.dataset.publicProfilePost);
+    el.textContent = stat ? `${stat.likes ?? "—"} curtidas · ${stat.comments ?? "—"} comentários` : "";
+  });
+}
+async function publicProfileLoadStats(uid,posts) {
+  if (!postsCarregados) { publicProfileDisplayStats(); return; }
+  const key = JSON.stringify([uid,...posts.map(p=>p.id)]);
+  if (key === publicProfileStatsKey) { publicProfileDisplayStats(); return; }
+  publicProfileStatsKey = key; publicProfileStatsResult = null; publicProfileDisplayStats();
+  const version = ++publicProfileStatsVersion;
+  const valid = () => version === publicProfileStatsVersion && document.body.dataset.activePage === "perfil-publico";
+  let likes = 0, comments = 0, likesOk = true, commentsOk = true; const byPost = new Map();
+  for (const post of posts) {
+    if (!valid()) return;
+    let l = null, c = null;
+    const cached = estatisticasPosts.get(post.id);
+    if (cached?.publicLikesReady) l = cached.likes;
+    else try { const snap = await getDocs(collection(db,"posts",post.id,"reacoes")); l = snap.docs.filter(d=>d.data().tipo === "like").length; } catch (_) {}
+    if (!valid()) return;
+    if (cached?.publicCommentsReady) c = cached.comentarios;
+    else try {
+      const snap = await getDocs(collection(db,"posts",post.id,"comentarios")); let count = snap.size;
+      for (const item of snap.docs) { if (!valid()) return; count += (await getDocs(collection(db,"posts",post.id,"comentarios",item.id,"respostas"))).size; }
+      c = count;
+    } catch (_) {}
+    if (l === null) likesOk = false; else likes += l;
+    if (c === null) commentsOk = false; else comments += c;
+    byPost.set(post.id,{likes:l,comments:c});
+  }
+  if (!valid()) return;
+  publicProfileStatsResult = {likes:likesOk?likes:null,comments:commentsOk?comments:null,incomplete:!likesOk||!commentsOk,byPost};
+  publicProfileDisplayStats();
+}
+pp("back").addEventListener("click", () => { if (history.state?.ivProfileFromFeed) history.back(); else window.showPage?.("comunidade"); });
+pp("tab-posts").addEventListener("click",()=>publicProfileSelectTab("posts"));
+pp("tab-about").addEventListener("click",()=>publicProfileSelectTab("about"));
+pp("more").addEventListener("click",()=>{publicProfileLimit+=6;publicProfileRender();});
+pp("edit").addEventListener("click",()=>{ if (auth.currentUser?.uid !== publicProfileUid) return; window.showPage?.("perfil"); abrirEditorPerfil(); });
+pp("share").addEventListener("click",async()=>{
+  if (!publicProfileUid) return;
+  const url = new URL(location.href); url.hash = publicProfileLink(publicProfileUid);
+  try { if (navigator.share) { await navigator.share({title:`${pp("name").textContent} | Inovação Verde`,url:url.href}); return; }
+    if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(url.href); mostrarMensagem("Link do perfil copiado."); return; }
+  } catch (erro) { if (erro.name === "AbortError") return; }
+  window.prompt("Copie o link do perfil:",url.href);
+});
+document.addEventListener("site:pagechange",event=>{
+  if (event.detail.page === "perfil-publico") publicProfileRender();
+  else { publicProfileStatsVersion++; publicProfileStatsKey="";publicProfileRoute="";publicProfileStatsResult=null; }
+});
+
+publicProfileRender();
