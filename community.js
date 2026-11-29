@@ -2983,6 +2983,13 @@ const adminNotificacaoContador = document.getElementById("admin-notificacao-cont
 const adminNotificacaoEnviar = document.getElementById("admin-notificacao-enviar");
 const adminNotificacaoMsg = document.getElementById("admin-notificacao-msg");
 configurarPreviewImagem(noticiaImagemInput, noticiaImagemPreview, noticiaImagemPreviewImg, noticiaImagemRemover);
+function atualizarRotuloFotoNoticia() {
+  const rotulo = document.getElementById("admin-foto-texto");
+  if (rotulo) rotulo.textContent = noticiaImagemInput?.files?.[0]?.name || "Adicionar imagem (opcional)";
+}
+noticiaImagemInput?.addEventListener("change", atualizarRotuloFotoNoticia);
+noticiaImagemRemover?.addEventListener("click", atualizarRotuloFotoNoticia);
+adminNoticiaForm?.addEventListener("reset", () => queueMicrotask(atualizarRotuloFotoNoticia));
 let noticiasSalvas = [];
 let adminContagemCliques = 0;
 let adminResetCliquesTimer = null;
@@ -3017,11 +3024,16 @@ function adminAtivarTab(tab) {
   adminMenuItens.forEach(botao => {
     const ativo = botao.dataset.adminTab === adminTabAtual;
     botao.classList.toggle("ativo", ativo);
+    if (ativo) botao.setAttribute("aria-current", "page");
+    else botao.removeAttribute("aria-current");
   });
   adminViews.forEach(view => {
     view.hidden = view.id !== `admin-view-${adminTabAtual}`;
   });
-  carregarAdminAba(adminTabAtual);
+  if (adminModalAberto) {
+    adminModal.querySelector(".admin-conteudo")?.scrollTo({ top: 0 });
+    carregarAdminAba(adminTabAtual);
+  }
 }
 function adminCriarChip(texto, alerta = false) {
   const chip = document.createElement("span");
@@ -3083,16 +3095,18 @@ function renderizarAdminDashboard() {
       resumo.denuncias === null ? "…" : String(resumo.denuncias);
   }
   if (adminTabDenuncias) {
-    adminTabDenuncias.textContent = resumo.denuncias
-      ? `Denúncias (${resumo.denuncias})`
-      : "Denúncias";
+    const badge = document.getElementById("admin-denuncias-badge");
+    if (badge) {
+      badge.hidden = !resumo.denuncias;
+      badge.textContent = resumo.denuncias ? String(resumo.denuncias) : "";
+    }
     adminTabDenuncias.classList.toggle(
       "tem-alerta",
       Boolean(resumo.denuncias)
     );
   }
   if (adminDashboardStatus) {
-    adminDashboardStatus.textContent = "Dados do feed";
+    adminDashboardStatus.textContent = "Dados disponíveis no feed";
   }
   if (adminUsuariosAtivos) {
     adminUsuariosAtivos.replaceChildren();
@@ -3292,10 +3306,10 @@ function renderizarAdminUsuarios() {
     });
     const notificar = adminBotao("Notificar");
     notificar.addEventListener("click", () => {
+      adminAtivarTab("notificacoes");
       if (adminNotificacaoDestinatario) {
         adminNotificacaoDestinatario.value = usuario.uid;
       }
-      adminAtivarTab("notificacoes");
       adminNotificacaoTitulo?.focus();
     });
     acoes.append(verPosts, notificar);
@@ -3716,6 +3730,12 @@ adminMenuItens.forEach(botao => {
     adminAtivarTab(botao.dataset.adminTab);
   });
 });
+adminTools?.querySelectorAll("[data-admin-go]").forEach(botao => {
+  botao.addEventListener("click", () => {
+    adminAtivarTab(botao.dataset.adminGo);
+    document.getElementById(`admin-view-${adminTabAtual}`)?.querySelector(".admin-view-topo h3")?.focus({ preventScroll: true });
+  });
+});
 adminAtualizar?.addEventListener("click", () => {
   carregarAdminDados();
 });
@@ -3798,8 +3818,10 @@ adminNotificacaoForm?.addEventListener("submit", async event => {
   }
 });
 
+let adminFocoAnterior = null;
 function abrirAdminModal() {
-  if (!adminModal) return;
+  if (!adminModal || adminModalAberto) return;
+  adminFocoAnterior = document.activeElement;
   adminModal.hidden = false;
   adminModal.setAttribute("aria-hidden", "false");
   document.body.classList.add("admin-modal-aberto");
@@ -3807,7 +3829,7 @@ function abrirAdminModal() {
   atualizarPainelAdmin(auth.currentUser);
   window.setTimeout(() => {
     if (usuarioEhAdmin()) {
-      document.querySelector('[data-admin-tab="dashboard"]')?.focus();
+      adminModal.querySelector(".admin-menu-item.ativo")?.focus({ preventScroll: true });
     } else {
       document.getElementById("admin-id")?.focus();
     }
@@ -3821,6 +3843,8 @@ function fecharAdminModal() {
   adminModalAberto = false;
   if (adminLoginMsg) adminLoginMsg.textContent = "";
   if (adminToolsMsg) adminToolsMsg.textContent = "";
+  if (adminFocoAnterior?.isConnected) adminFocoAnterior.focus({ preventScroll: true });
+  adminFocoAnterior = null;
 }
 function registrarCliqueAdmin(event) {
 
@@ -3857,7 +3881,18 @@ adminFechar?.addEventListener("click", event => {
 });
 
 document.addEventListener("keydown", event => {
-  if (event.key === "Escape" && adminModalAberto) fecharAdminModal();
+  if (!adminModalAberto) return;
+  if (event.key === "Escape") { fecharAdminModal(); return; }
+  if (event.key !== "Tab") return;
+  const controles = [...adminModal.querySelectorAll('button, input, textarea, select, a[href], [tabindex="0"]')]
+    .filter(el => !el.disabled && !el.closest('[hidden]') && el.getClientRects().length);
+  if (!controles.length) return;
+  const primeiro = controles[0], ultimo = controles[controles.length - 1];
+  if (event.shiftKey && (document.activeElement === primeiro || !adminModal.contains(document.activeElement))) {
+    event.preventDefault(); ultimo.focus();
+  } else if (!event.shiftKey && (document.activeElement === ultimo || !adminModal.contains(document.activeElement))) {
+    event.preventDefault(); primeiro.focus();
+  }
 });
 function atualizarPainelAdmin(usuario) {
   if (!adminLoginArea || !adminTools) return;
@@ -3872,7 +3907,7 @@ function atualizarPainelAdmin(usuario) {
     adminNome.append(textoPainel, criarSeloVerificado());
     adminNome.classList.add("admin-nome-verificado");
     adminAtivarTab(adminTabAtual);
-    renderizarAdminNoticias();
+    if (adminModalAberto && adminTabAtual !== "noticias") renderizarAdminNoticias();
   } else {
     adminNome.textContent = "Painel administrativo";
     adminNome.classList.remove("admin-nome-verificado");
