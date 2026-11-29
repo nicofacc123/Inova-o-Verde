@@ -921,10 +921,6 @@ footer {
     margin: 20px 0 25px;
     font-size: 15px;
   }
-  .hero-logo-wrap {
-    right: -26px;
-    bottom: -24px;
-  }
   .hero-logo-glow {
     width: 130px;
     height: 130px;
@@ -4817,6 +4813,9 @@ body.perfil-editor-aberto { overflow: hidden !important; }
   }
   .hero-logo-wrap {
     position: relative !important;
+    /* Mantenha a logo dentro da coluna, sem deslocamentos do layout antigo. */
+    inset: auto;
+    justify-self: center;
     display: grid !important;
     place-items: center !important;
     width: 86px !important;
@@ -4966,3 +4965,82 @@ body.comentarios-dialog-aberto { overflow: hidden !important; }
   #feed-comunidade .post-comunidade { padding: 12px !important; }
 }
 @media (prefers-reduced-motion: reduce) { #feed-comunidade .post-acoes button:active { transform: none; } }
+
+
+/* Comunidade no desktop: largura de leitura, mídia proporcional e navegação. */
+@media (min-width: 861px) {
+  body[data-active-page="comunidade"] .nav-shell {
+    background: var(--surface);
+  }
+  #comunidade {
+    width: 100%;
+    max-width: 960px;
+    margin-inline: auto;
+  }
+  #comunidade .usuario-logado {
+    margin-bottom: 12px;
+    padding: 12px 16px;
+  }
+  #comunidade .publicacao-launcher {
+    margin: 14px 0 20px;
+  }
+  #comunidade .feed-topo {
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px 20px;
+    margin: 24px 0 16px;
+    scroll-margin-top: 86px;
+  }
+  #comunidade .feed-topo h3 { font-size: 26px; }
+  #comunidade .filtro-post { font-size: 13px; padding: 9px 13px; }
+  #comunidade .comunidade-layout {
+    grid-template-columns: minmax(0, 1fr) minmax(210px, 248px);
+    gap: 22px;
+  }
+  #comunidade .comunidade-assuntos {
+    top: 88px;
+    padding: 16px;
+    border-radius: 14px;
+  }
+  #comunidade .feed-controles { margin-bottom: 10px; }
+  #feed-comunidade .post-comunidade {
+    padding: 18px;
+    border-radius: 16px;
+  }
+  #feed-comunidade .post-texto {
+    font-size: 15px;
+    line-height: 1.65;
+    overflow-wrap: anywhere;
+  }
+  /* Substitui as dimensões fixas antigas sem afetar as notícias ou o mobile. */
+  #feed-comunidade .post-imagem-miniatura {
+    display: block;
+    width: fit-content !important;
+    max-width: 100% !important;
+    margin: 14px auto 0 !important;
+    border-radius: 12px;
+  }
+  #feed-comunidade .post-imagem {
+    width: auto !important;
+    height: auto !important;
+    max-width: 100% !important;
+    max-height: 420px !important;
+    aspect-ratio: auto !important;
+    object-fit: contain !important;
+    margin: 0 !important;
+  }
+  #feed-comunidade .post-acoes { gap: 8px !important; }
+  #feed-comunidade .post-acao-icone:hover,
+  #feed-comunidade .botao-voto:hover { background: var(--theme-subtle, var(--green-50)); }
+  #feed-comunidade .post-acao-icone:focus-visible,
+  #feed-comunidade .botao-voto:focus-visible,
+  #feed-comunidade .post-imagem-miniatura:focus-visible {
+    outline: 2px solid var(--green-600);
+    outline-offset: 2px;
+  }
+}
+@media (min-width: 861px) and (max-width: 980px) {
+  #comunidade .comunidade-layout { grid-template-columns: minmax(0, 1fr) 210px; gap: 16px; }
+  #comunidade .comunidade-assuntos { padding: 13px; }
+  #feed-comunidade .post-acoes { flex-wrap: wrap; gap: 4px !important; }
+}
