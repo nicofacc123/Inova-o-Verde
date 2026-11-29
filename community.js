@@ -120,7 +120,14 @@ const formPerfil = document.getElementById("form-perfil");
 const perfilNomeInput = document.getElementById("perfil-nome");
 const perfilUsuarioInput = document.getElementById("perfil-usuario");
 const perfilFotoInput = document.getElementById("perfil-foto-input");
-const perfilFotoPreview = document.getElementById("perfil-foto-preview");
+const perfilEditor = document.getElementById("perfil-editor");
+const perfilEditar = document.getElementById("perfil-editar");
+const perfilAviso = document.getElementById("perfil-aviso");
+const perfilAdmin = document.getElementById("perfil-admin");
+let perfilEdicaoBase = null;
+let perfilFotoVersao = 0;
+let perfilFotoProcessando = false;
+let perfilSalvando = false;
 const perfilFotoPreviewImg = document.getElementById("perfil-foto-preview-img");
 const perfilRemoverFoto = document.getElementById("perfil-remover-foto");
 const btnSalvarPerfil = document.getElementById("btn-salvar-perfil");
@@ -404,6 +411,8 @@ function atualizarInterfacePerfil(usuario = auth.currentUser) {
   if (perfilDeslogado) perfilDeslogado.hidden = logado;
   if (perfilConteudo) perfilConteudo.hidden = !logado;
   if (!logado) {
+    fecharEditorPerfil(true);
+    atualizarAtividadesPerfil();
     if (perfilAtalhoImg) perfilAtalhoImg.hidden = true;
     if (perfilAtalhoInicial) {
       perfilAtalhoInicial.hidden = false;
@@ -422,8 +431,13 @@ function atualizarInterfacePerfil(usuario = auth.currentUser) {
     perfilUsernameExibicao.textContent = username ? `@${username}` : "@usuario";
   }
   if (perfilEmail) perfilEmail.textContent = usuario.email || "";
-  if (perfilNomeInput) perfilNomeInput.value = nome;
-  if (perfilUsuarioInput) perfilUsuarioInput.value = username;
+  if (!perfilEditor.open) {
+    perfilNomeInput.value = nome;
+    perfilUsuarioInput.value = username;
+  }
+  perfilAdmin.hidden = !usuarioEhAdmin(usuario);
+  document.getElementById("perfil-funcao").hidden = !usuarioEhAdmin(usuario);
+  atualizarAtividadesPerfil();
   if (perfilSeloAdmin) {
     perfilSeloAdmin.replaceChildren();
     if (usuarioEhAdmin(usuario)) {
@@ -1029,8 +1043,9 @@ function usuarioPodeInteragir() {
     return false;
   }
   if (!perfilAtual?.usernameKey) {
-    mensagemPerfil("Escolha um nome de usuário para continuar.", "erro");
     window.showPage?.("perfil");
+    abrirEditorPerfil();
+    mensagemPerfil("Escolha um nome de usuário para continuar.", "erro");
     return false;
   }
   return true;
@@ -1291,35 +1306,94 @@ perfilIrLogin?.addEventListener("click", () => {
   areaAuth.hidden = false;
   areaAuth.scrollIntoView({ behavior: "smooth", block: "center" });
 });
-perfilFotoInput?.addEventListener("change", async () => {
-  const arquivo = perfilFotoInput.files?.[0];
-  if (!arquivo) {
-    fotoPerfilPendente = undefined;
-    perfilFotoPreview.hidden = true;
-    perfilFotoPreviewImg.removeAttribute("src");
-    return;
+// --- Edição de perfil: rascunho separado dos dados persistidos ---
+function atualizarFotoEditor() {
+  const foto = fotoPerfilPendente === undefined ? (perfilEdicaoBase?.foto || "") : fotoPerfilPendente;
+  definirImagemOuInicial(perfilFotoPreviewImg, document.getElementById("perfil-editor-inicial"), foto, perfilNomeInput.value || "U");
+  perfilRemoverFoto.hidden = !foto;
+}
+function abrirEditorPerfil() {
+  if (!auth.currentUser || perfilEditor.open) return;
+  const perfil = perfilAtual || obterPerfil(auth.currentUser.uid);
+  perfilEdicaoBase = { nome: perfil?.nome || auth.currentUser.displayName || "Usuário", username: perfil?.username || "", foto: perfil?.foto || "" };
+  perfilNomeInput.value = perfilEdicaoBase.nome;
+  perfilUsuarioInput.value = perfilEdicaoBase.username;
+  fotoPerfilPendente = undefined;
+  perfilFotoInput.value = "";
+  mensagemPerfil("");
+  perfilAviso.textContent = "";
+  atualizarFotoEditor();
+  perfilEditor.showModal();
+  document.body.classList.add("perfil-editor-aberto");
+  document.getElementById("perfil-fechar-editor").focus({ preventScroll: true });
+  if (location.hash !== "#editar-perfil") history.pushState(null, "", "#editar-perfil");
+}
+function fecharEditorPerfil(forcar = false, navegar = true) {
+  if (!perfilEditor.open) return true;
+  if (!forcar) {
+    if (perfilSalvando) return false;
+    const alterado = perfilFotoProcessando || perfilNomeInput.value !== perfilEdicaoBase.nome || perfilUsuarioInput.value !== perfilEdicaoBase.username || (fotoPerfilPendente !== undefined && fotoPerfilPendente !== perfilEdicaoBase.foto);
+    if (alterado && !window.confirm("Descartar as alterações não salvas?")) return false;
   }
+  perfilFotoVersao++;
+  perfilFotoProcessando = false;
+  btnSalvarPerfil.disabled = false;
+  fotoPerfilPendente = undefined;
+  perfilEditor.close();
+  document.body.classList.remove("perfil-editor-aberto");
+  perfilEdicaoBase = null;
+  if (navegar && location.hash === "#editar-perfil") history.replaceState(null, "", "#perfil");
+  perfilEditar.focus({ preventScroll: true });
+  return true;
+}
+window.solicitarFechamentoPerfil = () => fecharEditorPerfil(false, false);
+window.abrirEditorPerfil = abrirEditorPerfil;
+perfilEditar.addEventListener("click", abrirEditorPerfil);
+document.getElementById("perfil-fechar-editor").addEventListener("click", () => fecharEditorPerfil());
+perfilEditor.addEventListener("cancel", event => { event.preventDefault(); fecharEditorPerfil(); });
+perfilEditor.addEventListener("click", event => {
+  if (event.target !== perfilEditor) return;
+  const r = perfilEditor.getBoundingClientRect();
+  if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) fecharEditorPerfil();
+});
+document.getElementById("perfil-escolher-foto").addEventListener("click", () => { if (!perfilSalvando) perfilFotoInput.click(); });
+perfilNomeInput.addEventListener("input", atualizarFotoEditor);
+perfilFotoInput.addEventListener("change", async () => {
+  const arquivo = perfilFotoInput.files?.[0];
+  if (!arquivo || perfilSalvando) return;
+  const versao = ++perfilFotoVersao;
+  perfilFotoProcessando = true;
+  btnSalvarPerfil.disabled = true;
   try {
+    mensagemPerfil("Preparando foto...");
+    const foto = await comprimirFotoPerfil(arquivo);
+    if (versao !== perfilFotoVersao || !perfilEditor.open) return;
+    fotoPerfilPendente = foto;
+    atualizarFotoEditor();
     mensagemPerfil("");
-    fotoPerfilPendente = await comprimirFotoPerfil(arquivo);
-    perfilFotoPreviewImg.src = fotoPerfilPendente;
-    perfilFotoPreview.hidden = false;
   } catch (erro) {
-    perfilFotoInput.value = "";
-    fotoPerfilPendente = undefined;
-    perfilFotoPreview.hidden = true;
-    mensagemPerfil(erro.message || "Não foi possível preparar a foto.", "erro");
+    if (versao === perfilFotoVersao) mensagemPerfil(erro.message || "Não foi possível preparar a foto.", "erro");
+  } finally {
+    if (versao === perfilFotoVersao) {
+      perfilFotoProcessando = false;
+      btnSalvarPerfil.disabled = false;
+      perfilFotoInput.value = "";
+    }
   }
 });
-perfilRemoverFoto?.addEventListener("click", () => {
+perfilRemoverFoto.addEventListener("click", () => {
+  if (perfilSalvando) return;
+  perfilFotoVersao++;
+  perfilFotoProcessando = false;
+  btnSalvarPerfil.disabled = false;
   fotoPerfilPendente = "";
   perfilFotoInput.value = "";
-  perfilFotoPreview.hidden = true;
-  perfilFotoPreviewImg.removeAttribute("src");
+  atualizarFotoEditor();
   mensagemPerfil("A foto será removida quando você salvar.");
 });
 formPerfil?.addEventListener("submit", async event => {
   event.preventDefault();
+  if (btnSalvarPerfil.disabled) return;
   const usuario = auth.currentUser;
   if (!usuario) return mensagemPerfil("Faça login novamente.", "erro");
   const nomePerfil = perfilNomeInput.value.trim();
@@ -1334,22 +1408,29 @@ formPerfil?.addEventListener("submit", async event => {
     ? (perfilAtual?.foto || "")
     : fotoPerfilPendente;
   try {
+    perfilSalvando = true;
     btnSalvarPerfil.disabled = true;
+    perfilNomeInput.readOnly = perfilUsuarioInput.readOnly = true;
+    document.getElementById("perfil-escolher-foto").disabled = perfilRemoverFoto.disabled = true;
     btnSalvarPerfil.textContent = "Salvando...";
     mensagemPerfil("");
     await salvarPerfilNoFirestore(usuario, nomePerfil, username, fotoFinal);
+    if (auth.currentUser?.uid !== usuario.uid) return;
     await carregarPerfilAtual(usuario);
-    fotoPerfilPendente = undefined;
-    perfilFotoInput.value = "";
-    perfilFotoPreview.hidden = true;
-    perfilFotoPreviewImg.removeAttribute("src");
-    mensagemPerfil("Perfil atualizado.", "sucesso");
+    if (auth.currentUser?.uid !== usuario.uid) return;
+    atualizarInterfaceUsuario(usuario);
+    fecharEditorPerfil(true);
+    perfilAviso.textContent = "Perfil atualizado com sucesso.";
+    perfilAviso.className = "perfil-mensagem perfil-mensagem-sucesso";
   } catch (erro) {
     console.error("Erro ao salvar perfil:", erro);
     if (erro?.codigoPerfil === "username-em-uso") mensagemPerfil("Esse nome de usuário já está em uso.", "erro");
     else if (erro?.codigoPerfil === "username-reservado") mensagemPerfil("Esse nome de usuário está reservado.", "erro");
     else mensagemPerfil(erro?.message || "Não foi possível salvar o perfil.", "erro");
   } finally {
+    perfilSalvando = false;
+    perfilNomeInput.readOnly = perfilUsuarioInput.readOnly = false;
+    document.getElementById("perfil-escolher-foto").disabled = perfilRemoverFoto.disabled = false;
     btnSalvarPerfil.disabled = false;
     btnSalvarPerfil.textContent = "Salvar alterações";
   }
@@ -1395,6 +1476,109 @@ formPublicacao.addEventListener("submit", async (event) => {
   }
 });
 
+// --- Atividade do próprio perfil (sem novos listeners permanentes) ---
+let perfilPostsLimite = 5;
+let perfilAtividadeUid = "";
+let perfilAtividadeChave = "";
+let perfilAtividadeVersao = 0;
+let perfilAtividadeTimer = 0;
+const perfilListaPosts = document.getElementById("perfil-lista-posts");
+const perfilMaisPosts = document.getElementById("perfil-mais-posts");
+const perfilStatsStatus = document.getElementById("perfil-estatisticas-status");
+function postsDoPerfil() { return postsSalvos.filter(post => post.uid === auth.currentUser?.uid); }
+function renderizarPostsPerfil(posts) {
+  perfilListaPosts.replaceChildren();
+  if (!posts.length) {
+    const vazio = document.createElement("p");
+    vazio.textContent = "Você ainda não publicou na comunidade.";
+    perfilListaPosts.append(vazio);
+  }
+  for (const post of posts.slice(0, perfilPostsLimite)) {
+    const botao = document.createElement("button");
+    botao.type = "button";
+    botao.className = "perfil-post-item";
+    const texto = document.createElement("span");
+    const titulo = document.createElement("strong");
+    titulo.textContent = post.titulo || "Publicação";
+    const data = document.createElement("small");
+    data.textContent = formatarData(post.criadoEm);
+    texto.append(titulo, data);
+    const seta = document.createElement("span");
+    seta.textContent = "›";
+    seta.setAttribute("aria-hidden", "true");
+    botao.append(texto, seta);
+    botao.addEventListener("click", () => {
+      window.showPage?.("comunidade");
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        const card = document.getElementById(`post-${post.id}`);
+        if (card) { card.scrollIntoView({ block: "start", behavior: "instant" }); card.setAttribute("tabindex", "-1"); card.focus({ preventScroll: true }); }
+      }));
+    });
+    perfilListaPosts.append(botao);
+  }
+  perfilMaisPosts.hidden = posts.length <= perfilPostsLimite;
+}
+function atualizarAtividadesPerfil(forcar = false) {
+  const uid = auth.currentUser?.uid || "";
+  if (uid !== perfilAtividadeUid) {
+    perfilAtividadeUid = uid;
+    perfilAtividadeChave = "";
+    perfilAtividadeVersao++;
+    clearTimeout(perfilAtividadeTimer);
+    perfilPostsLimite = 5;
+    perfilListaPosts.textContent = "Carregando publicações...";
+    perfilMaisPosts.hidden = true;
+    for (const id of ["posts", "curtidas", "comentarios"]) document.getElementById(`perfil-total-${id}`).textContent = "—";
+    perfilStatsStatus.textContent = "";
+  }
+  if (!uid || !document.getElementById("perfil").classList.contains("active") || !postsCarregados) return;
+  const posts = postsDoPerfil();
+  renderizarPostsPerfil(posts);
+  document.getElementById("perfil-total-posts").textContent = String(posts.length);
+  const chave = JSON.stringify(posts.map(p => p.id));
+  if (!forcar && chave === perfilAtividadeChave) return;
+  perfilAtividadeChave = chave;
+  const versao = ++perfilAtividadeVersao;
+  clearTimeout(perfilAtividadeTimer);
+  perfilStatsStatus.textContent = "Atualizando estatísticas...";
+  document.getElementById("perfil-total-curtidas").textContent = "—";
+  document.getElementById("perfil-total-comentarios").textContent = "—";
+  perfilAtividadeTimer = setTimeout(async () => {
+    let curtidas = 0, comentarios = 0, erroCurtidas = false, erroComentarios = false;
+    const valido = () => versao === perfilAtividadeVersao && auth.currentUser?.uid === uid;
+    for (const post of posts) {
+      if (!valido()) return;
+      try {
+        const reacoes = await getDocs(collection(db, "posts", post.id, "reacoes"));
+        reacoes.forEach(item => { if (item.data().tipo === "like") curtidas++; });
+      } catch (erro) { erroCurtidas = true; console.error("Estatísticas de curtidas:", erro); }
+      if (!valido()) return;
+      try {
+        const principais = await getDocs(collection(db, "posts", post.id, "comentarios"));
+        comentarios += principais.size;
+        for (const item of principais.docs) {
+          if (!valido()) return;
+          comentarios += (await getDocs(collection(db, "posts", post.id, "comentarios", item.id, "respostas"))).size;
+        }
+      } catch (erro) { erroComentarios = true; console.error("Estatísticas de comentários:", erro); }
+    }
+    if (!valido()) return;
+    document.getElementById("perfil-total-curtidas").textContent = erroCurtidas ? "—" : String(curtidas);
+    document.getElementById("perfil-total-comentarios").textContent = erroComentarios ? "—" : String(comentarios);
+    perfilStatsStatus.textContent = erroCurtidas || erroComentarios ? "Alguns dados não puderam ser carregados." : "Comentários incluem respostas.";
+  }, 100);
+}
+perfilMaisPosts.addEventListener("click", () => { perfilPostsLimite += 5; renderizarPostsPerfil(postsDoPerfil()); });
+document.getElementById("perfil-atualizar-estatisticas").addEventListener("click", () => atualizarAtividadesPerfil(true));
+document.getElementById("perfil-sair").addEventListener("click", async () => {
+  try { await signOut(auth); } catch (erro) { perfilAviso.textContent = "Não foi possível sair. Tente novamente."; }
+});
+perfilAdmin.addEventListener("click", () => { if (usuarioEhAdmin()) abrirAdminModal(); });
+document.addEventListener("site:pagechange", event => {
+  if (event.detail.page === "perfil") atualizarAtividadesPerfil(true);
+  else { perfilAtividadeVersao++; clearTimeout(perfilAtividadeTimer); perfilAtividadeChave = ""; }
+});
+
 // --- Feed e publicações ---
 const filtrosComunidade = document.querySelector(".filtros-comunidade");
 filtrosComunidade?.addEventListener("click", event => {
@@ -1412,10 +1596,12 @@ const consultaPosts = query(collection(db, "posts"), orderBy("criadoEm", "desc")
 onSnapshot(consultaPosts, snapshot => {
   postsCarregados = true;
   postsSalvos = snapshot.docs.map(item => ({ id: item.id, ...item.data() }));
+  atualizarAtividadesPerfil();
   agendarRenderPosts();
 }, erro => {
   console.error("Erro ao carregar feed:", erro);
   if (!cardsPorPost.size) feed.textContent = "Não foi possível carregar as publicações. Tente novamente mais tarde.";
+  if (!postsCarregados) perfilListaPosts.textContent = "Não foi possível carregar suas publicações.";
 });
 // Cada publicação é dona das suas próprias consultas e elementos.
 function liberarCardPost(postId) {

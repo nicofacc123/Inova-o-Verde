@@ -55,6 +55,11 @@ function resolvePageId(id) {
   return ({ noticias: "home", links: "praticas" })[id] || id;
 }
 function showPage(pageId, updateHash = true, scroll = true) {
+  const perfilAberto = document.getElementById("perfil-editor")?.open;
+  if (perfilAberto && !window.solicitarFechamentoPerfil?.()) {
+    if (location.hash !== "#editar-perfil") history.pushState(null, "", "#editar-perfil");
+    return false;
+  }
   const editorAberto = !document.getElementById("criar-publicacao").hidden;
   if (editorAberto && !window.solicitarFechamentoPublicacao?.(false)) {
     // Ao cancelar o descarte após Voltar, restaura a entrada do editor.
@@ -82,7 +87,7 @@ function showPage(pageId, updateHash = true, scroll = true) {
   });
   if (pageId === "perfil") document.getElementById("mobile-page-label").textContent = "Meu perfil";
   if (updateHash && window.location.hash !== `#${requestedId}`) {
-    if (editorAberto && location.hash === "#criar") history.replaceState(null, "", `#${requestedId}`);
+    if ((editorAberto && location.hash === "#criar") || (perfilAberto && location.hash === "#editar-perfil")) history.replaceState(null, "", `#${requestedId}`);
     else history.pushState(null, "", `#${requestedId}`);
   }
   closeMobilePanels();
@@ -135,6 +140,13 @@ function scrollToLearningBlock(id) {
 }
 function restorePageFromHash() {
   const id = window.location.hash.slice(1) || "home";
+  if (id === "editar-perfil") {
+    if (document.getElementById("perfil-editor")?.open) return;
+    showPage("perfil", false);
+    window.abrirEditorPerfil?.();
+    if (!document.getElementById("perfil-editor")?.open) history.replaceState(null, "", "#perfil");
+    return;
+  }
   if (id === "criar") {
     if (!document.getElementById("criar-publicacao").hidden) return;
     showPage("comunidade", false);
@@ -155,6 +167,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (img.complete && img.naturalWidth === 0 && img.getAttribute("src")) img.classList.add("image-error");
   });
   let id = window.location.hash.slice(1);
+  if (id === "editar-perfil") { id = "perfil"; history.replaceState(null, "", "#perfil"); }
   if (id === "criar") { id = "comunidade"; history.replaceState(null, "", "#comunidade"); }
   const valid = document.getElementById(resolvePageId(id))?.classList.contains("page");
   showPage(valid ? id : "home", false, Boolean(valid));
