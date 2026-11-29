@@ -886,7 +886,6 @@ function filtrarCasos(filtro, botao) {
   const destinos = [
     [".filtros-comunidade", "#desktop-feed-order"],
     [".feed-controles", "#desktop-feed-scope"],
-    ["#publicacao-launcher", "#desktop-compose-slot"],
     [".comunidade-assuntos", "#desktop-topic-slot"]
   ].map(([origem, destino]) => {
     const elemento = document.querySelector(origem);
@@ -902,8 +901,25 @@ function filtrarCasos(filtro, botao) {
       else marcador.after(elemento);
     }
   }
+  // O menu pode ocupar mais de uma linha em janelas estreitas ou com zoom.
+  // Mede sua altura real para que a lateral nunca fique por baixo dele.
+  const barra = document.querySelector(".nav-shell");
+  function atualizarAlturaBarraComunidade() {
+    if (!barra || !desktop.matches) return;
+    document.getElementById("comunidade")?.style.setProperty("--community-nav-height", `${Math.ceil(barra.getBoundingClientRect().height)}px`);
+  }
   organizarComunidade();
-  desktop.addEventListener("change", organizarComunidade);
+  atualizarAlturaBarraComunidade();
+  desktop.addEventListener("change", () => {
+    organizarComunidade();
+    atualizarAlturaBarraComunidade();
+  });
+  if (barra && typeof ResizeObserver !== "undefined") {
+    const observadorBarra = new ResizeObserver(atualizarAlturaBarraComunidade);
+    observadorBarra.observe(barra);
+  } else {
+    window.addEventListener("resize", atualizarAlturaBarraComunidade, { passive: true });
+  }
   document.getElementById("desktop-feed-top")?.addEventListener("click", () => {
     const alvo = document.querySelector("#comunidade .feed-topo");
     alvo?.scrollIntoView({ block: "start", behavior: "instant" });

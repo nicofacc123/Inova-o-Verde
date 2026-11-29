@@ -819,6 +819,11 @@ footer {
   background: #0b3929;
   color: rgba(255,255,255,.82);
 }
+/* Perfil e comunidade não exibem o rodapé institucional. */
+body[data-active-page="perfil"] > footer,
+body[data-active-page="comunidade"] > footer {
+  display: none;
+}
 .footer-inner {
   width: min(var(--container), 100%);
   margin: 0 auto;
@@ -4968,16 +4973,32 @@ body.comentarios-dialog-aberto { overflow: hidden !important; }
 
 /* Comunidade: organização exclusiva do desktop; o fluxo mobile permanece original. */
 .community-desktop-shell, .community-rail, .community-main { display: contents; }
-.desktop-feed-navigation, .desktop-feed-top, .desktop-feed-search, #desktop-compose-slot,
+.desktop-feed-navigation, .desktop-feed-top, .desktop-feed-search,
 .community-desktop-icon, .community-create-prompt { display: none; }
 @media (min-width: 861px) {
   body[data-active-page="comunidade"] .hero { display: none; }
   body[data-active-page="comunidade"] .nav-shell { background: var(--surface); }
-  body[data-active-page="comunidade"] main { margin-top: 28px; }
-  #comunidade { max-width: 1000px; margin-inline: auto; scroll-margin-top: 90px; }
+  body[data-active-page="comunidade"] main { margin-top: 22px; margin-bottom: 32px; }
+  #comunidade { max-width: 1000px; margin-inline: auto; scroll-margin-top: calc(var(--community-nav-height, 69px) + 16px); }
   #comunidade .comunidade-topo { display: none; }
   #comunidade .community-desktop-shell { display: grid; grid-template-columns: minmax(205px, 235px) minmax(0, 640px); justify-content: center; gap: clamp(24px, 3vw, 36px); align-items: start; }
-  #comunidade .community-rail { display: grid; gap: 12px; min-width: 0; align-self: start; }
+  /* Uma única rolagem para o feed; a lateral permanece visível abaixo do menu. */
+  #comunidade .community-rail {
+    position: sticky;
+    top: calc(var(--community-nav-height, 69px) + 16px);
+    display: grid;
+    align-content: start;
+    align-self: start;
+    gap: 10px;
+    min-width: 0;
+    max-height: max(0px, calc(100dvh - var(--community-nav-height, 69px) - 32px));
+    overflow-y: auto;
+    overflow-x: hidden;
+    scrollbar-width: thin;
+    scrollbar-color: var(--line) transparent;
+    padding: 2px 4px 2px 2px;
+    border-radius: 15px;
+  }
   #comunidade .community-main { display: block; min-width: 0; }
   #comunidade .comunidade-layout { display: block; }
   #comunidade .community-desktop-icon { display: inline-block; width: 18px; height: 18px; flex: 0 0 18px; vertical-align: middle; }
@@ -5007,7 +5028,7 @@ body.comentarios-dialog-aberto { overflow: hidden !important; }
   #comunidade .comunidade-assuntos button:hover, #comunidade .comunidade-assuntos button[aria-pressed="true"] { background: var(--green-100); }
   #comunidade .desktop-feed-top { display: flex; align-items: center; justify-content: center; gap: 7px; padding: 8px; border: 0; background: transparent; color: var(--muted); font: 600 12px/1.3 Inter, sans-serif; cursor: pointer; }
   #comunidade .desktop-feed-top:hover { color: var(--theme-accent, var(--green-700)); }
-  #comunidade .feed-topo { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 12px; margin: 0 0 14px; scroll-margin-top: 90px; }
+  #comunidade .feed-topo { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 12px; margin: 0 0 14px; scroll-margin-top: calc(var(--community-nav-height, 69px) + 16px); }
   #comunidade .feed-topo .comunidade-tag { display: none; }
   #comunidade .feed-topo h3 { color: var(--ink); font-size: 26px; line-height: 1.2; letter-spacing: -.035em; margin: 0; }
   #comunidade .desktop-feed-search { display: grid; flex: 1 1 235px; max-width: 315px; gap: 4px; position: relative; }
@@ -5017,16 +5038,13 @@ body.comentarios-dialog-aberto { overflow: hidden !important; }
   #comunidade #feed-busca { border: 0; outline: 0; width: 100%; min-width: 0; height: 40px; padding: 0; background: transparent; color: var(--ink); font: 400 13px/1.3 Inter, sans-serif; }
   #comunidade .desktop-search-status { font-size: 11px; color: var(--muted); }
   #comunidade .desktop-search-status:empty { display: none; }
-  #comunidade #desktop-compose-slot { display: block; }
-  #comunidade .publicacao-launcher { margin: 0 0 14px; }
-  #comunidade .btn-publicacao-plus { display: flex; align-items: center; justify-content: flex-start; gap: 9px; width: 100% !important; min-height: 57px; padding: 11px 15px !important; border-radius: 14px !important; border: 1px solid var(--line); background: var(--surface); color: var(--theme-accent, var(--green-700)); box-shadow: none; font-size: 13px !important; transform: none; }
-  #comunidade .btn-publicacao-plus:hover { border-color: var(--green-600); }
-  #comunidade .community-create-prompt { display: flex; flex: 1; align-items: center; gap: 10px; text-align: left; color: var(--muted); font-weight: 500; }
-  #comunidade .community-create-prompt svg { width: 32px; height: 32px; flex: 0 0 32px; padding: 7px; border-radius: 50%; background: var(--green-100); color: var(--theme-accent, var(--green-700)); }
+  #comunidade .publicacao-launcher { margin: 0; }
+  #comunidade .btn-publicacao-plus { display: flex; align-items: center; justify-content: center; gap: 9px; width: 100% !important; min-height: 44px; padding: 10px 12px !important; border-radius: 11px !important; border: 1px solid transparent; background: var(--green-700); color: #fff; box-shadow: none; font-size: 13px !important; transform: none; }
+  #comunidade .btn-publicacao-plus:hover { background: var(--green-800); }
   #comunidade .btn-publicacao-plus-texto { display: inline; font-size: 13px; }
   #comunidade .btn-publicacao-plus-icone { font-size: 21px; }
   #feed-comunidade { gap: 12px; }
-  #feed-comunidade .post-comunidade { padding: 18px; border-radius: 15px; border-color: var(--line); box-shadow: none; scroll-margin-top: 90px; }
+  #feed-comunidade .post-comunidade { padding: 18px; border-radius: 15px; border-color: var(--line); box-shadow: none; scroll-margin-top: calc(var(--community-nav-height, 69px) + 16px); }
   #feed-comunidade .post-cabecalho { margin-bottom: 12px; align-items: center; }
   #feed-comunidade .post-avatar { width: 38px; height: 38px; }
   #feed-comunidade .post-autor strong { font-size: 14px; color: var(--ink); }
@@ -5043,9 +5061,20 @@ body.comentarios-dialog-aberto { overflow: hidden !important; }
   #feed-comunidade .post-acoes button:focus-visible, #feed-comunidade .post-imagem-miniatura:focus-visible, #comunidade button:focus-visible, #comunidade summary:focus-visible { outline: 2px solid var(--green-600); outline-offset: 2px; }
   #feed-comunidade .post-acao-icone:hover, #feed-comunidade .botao-voto:not(.ativo):hover { background: var(--theme-subtle, var(--green-50)); }
 }
-@media (min-width: 861px) and (min-height: 700px) {
-  #comunidade .community-rail { position: sticky; top: 88px; }
-  #comunidade .community-rail:has(details[open]) { position: static; }
+/* Em janelas baixas, os controles ficam compactos e os assuntos expandidos
+   continuam acessíveis pela rolagem da lateral, sem deslocar o feed. */
+@media (min-width: 861px) and (max-height: 760px) {
+  #comunidade .community-rail { gap: 8px; }
+  #comunidade #auth-guest:not([hidden]), #comunidade #usuario-logado:not([hidden]) { gap: 6px; padding: 12px; }
+  #comunidade .community-guest-icon { display: none; }
+  #comunidade .auth-guest-actions { grid-template-columns: minmax(0, 1fr) minmax(0, .8fr); gap: 4px; }
+  #comunidade .auth-guest-actions button { min-height: 34px; font-size: 12px; padding: 6px 4px; }
+  #comunidade .desktop-feed-navigation { padding: 8px; gap: 2px; }
+  #comunidade .desktop-feed-navigation h3 { margin: 2px 8px 4px; }
+  #comunidade .desktop-feed-navigation summary { padding: 6px 8px; }
+  #comunidade .filtros-comunidade, #comunidade .feed-controles { gap: 1px; }
+  #comunidade .filtro-post, #comunidade .feed-controles button { min-height: 32px; padding: 6px 8px; font-size: 12px; }
+  #comunidade .desktop-feed-top { padding: 6px; }
 }
 @media (min-width: 861px) and (max-width: 1000px) {
   #comunidade .community-desktop-shell { grid-template-columns: 205px minmax(0, 1fr); gap: 20px; }
