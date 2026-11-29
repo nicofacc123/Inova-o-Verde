@@ -52,6 +52,7 @@ function closeMobilePanels(restoreFocus = false) {
   if (restoreFocus && menuOpen) document.querySelector(".menu-toggle")?.focus({ preventScroll: true });
 }
 function resolvePageId(id) {
+  if (id.startsWith("post-")) return "comunidade";
   return ({ noticias: "home", links: "praticas" })[id] || id;
 }
 function showPage(pageId, updateHash = true, scroll = true) {

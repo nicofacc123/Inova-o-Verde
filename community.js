@@ -537,6 +537,7 @@ function abrirDestinoNotificacao(notificacao) {
   window.setTimeout(() => {
     const card = document.getElementById(`post-${notificacao.postId}`);
     if (!card) return;
+    soSalvos = false; temaFeed = ""; atualizarFiltrosFeed();
     card.scrollIntoView({
       behavior: "smooth",
       block: "center"
@@ -693,9 +694,11 @@ function observarCurtidasItem(chave, colecaoCurtidas, botao, contador) {
       botao.dataset.curtido = String(curtido);
       botao.classList.toggle("ativo", curtido);
       botao.setAttribute("aria-pressed", String(curtido));
-      const icone = botao.querySelector(".curtida-icone");
-      if (icone) icone.textContent = curtido ? "♥" : "♡";
       contador.textContent = String(snapshot.size);
+      if (botao.closest(".comentario-principal")) {
+        const bloco = botao.closest(".comentario-bloco");
+        if (bloco) { bloco.dataset.curtidas = String(snapshot.size); if (bloco.parentElement?.dataset.ordem === "curtidos") ordenarComentariosVisiveis(bloco.parentElement); }
+      }
     },
     erro => console.error("Erro ao carregar curtidas:", erro)
   );
@@ -710,7 +713,7 @@ function criarBotaoCurtirItem() {
   botao.setAttribute("aria-pressed", "false");
   const icone = document.createElement("span");
   icone.className = "curtida-icone";
-  icone.textContent = "♡";
+  icone.append(iconeFeed("heart"));
   const texto = document.createElement("span");
   texto.textContent = "Curtir";
   const contador = document.createElement("span");
@@ -729,7 +732,8 @@ async function alternarCurtidaItem({
   respostaId = "",
   notificacaoId
 }) {
-  if (!usuarioPodeInteragir()) return;
+  if (botao.disabled || !usuarioPodeInteragir()) return;
+  botao.disabled = true;
   const usuario = auth.currentUser;
   const curtido = botao.dataset.curtido === "true";
   try {
@@ -757,9 +761,16 @@ async function alternarCurtidaItem({
       "erro",
       8000
     );
-  }
+  } finally { botao.disabled = false; }
 }
 function mostrarMensagem(texto, tipo = "sucesso", tempo = 5000) {
+  const dialog = document.querySelector(".dialog-comentarios[open]");
+  if (dialog) {
+    let aviso = dialog.querySelector(".comentarios-aviso");
+    if (!aviso) { aviso = document.createElement("p"); aviso.className = "comentarios-aviso"; aviso.setAttribute("role", "status"); dialog.querySelector(".dialog-comentarios-topo").after(aviso); }
+    aviso.textContent = texto;
+    if (tempo) setTimeout(() => { if (aviso.textContent === texto) aviso.remove(); }, tempo);
+  }
   mensagem.textContent = texto;
   mensagem.className = `mensagem-comunidade mensagem-${tipo}`;
   if (tempo) {
@@ -1036,6 +1047,7 @@ onSnapshot(collection(db, "adminsPublicos"), snapshot => {
 function usuarioPodeInteragir() {
   const usuario = auth.currentUser;
   if (!usuario) {
+    fecharComentariosAtivos();
     mostrarPainelAuth("login");
     areaAuth.hidden = false;
     mostrarMensagem("Faça login para participar da comunidade.", "aviso");
@@ -1043,6 +1055,7 @@ function usuarioPodeInteragir() {
     return false;
   }
   if (!perfilAtual?.usernameKey) {
+    fecharComentariosAtivos();
     window.showPage?.("perfil");
     abrirEditorPerfil();
     mensagemPerfil("Escolha um nome de usuário para continuar.", "erro");
@@ -1511,7 +1524,7 @@ function renderizarPostsPerfil(posts) {
       window.showPage?.("comunidade");
       requestAnimationFrame(() => requestAnimationFrame(() => {
         const card = document.getElementById(`post-${post.id}`);
-        if (card) { card.scrollIntoView({ block: "start", behavior: "instant" }); card.setAttribute("tabindex", "-1"); card.focus({ preventScroll: true }); }
+        if (card) { soSalvos = false; temaFeed = ""; atualizarFiltrosFeed(); card.scrollIntoView({ block: "start", behavior: "instant" }); card.setAttribute("tabindex", "-1"); card.focus({ preventScroll: true }); }
       }));
     });
     perfilListaPosts.append(botao);
@@ -1580,6 +1593,94 @@ document.addEventListener("site:pagechange", event => {
 });
 
 // --- Feed e publicações ---
+const iconesFeed = {
+  like: '<path d="M7 10v11H3V10zM7 20h12a2 2 0 0 0 2-2l1-7a2 2 0 0 0-2-2h-5l1-5a2 2 0 0 0-3-2l-6 8"/>',
+  dislike: '<path d="M7 14V3H3v11zM7 4h12a2 2 0 0 1 2 2l1 7a2 2 0 0 1-2 2h-5l1 5a2 2 0 0 1-3 2l-6-8"/>',
+  comment: '<path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5 9 9 0 0 1-4-.9L3 21l1.9-5.5a9 9 0 0 1-.9-4A8.5 8.5 0 0 1 12.5 3h.5a8.5 8.5 0 0 1 8 8v.5Z"/>',
+  heart: '<path d="M20.8 8.6c0 4-4.4 7.6-8.8 11.4C7.6 16.2 3.2 12.6 3.2 8.6a4.8 4.8 0 0 1 8.8-2.7 4.8 4.8 0 0 1 8.8 2.7Z"/>',
+  share: '<path d="M12 16V3m-5 5 5-5 5 5M5 13v7h14v-7"/>',
+  bookmark: '<path d="M6 3h12v18l-6-4-6 4z"/>',
+  send: '<path d="m22 2-7 20-4-9-9-4 20-7ZM22 2 11 13"/>',
+  close: '<path d="m6 6 12 12M18 6 6 18"/>',
+  more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>'
+};
+function iconeFeed(nome) {
+  const span = document.createElement("span");
+  span.className = "feed-icon";
+  span.setAttribute("aria-hidden", "true");
+  span.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${iconesFeed[nome]}</svg>`;
+  return span;
+}
+function tempoRelativo(timestamp) {
+  if (!timestamp?.toMillis) return "Agora";
+  const minutos = Math.max(0, Math.floor((Date.now() - timestamp.toMillis()) / 60000));
+  if (minutos < 1) return "Agora";
+  if (minutos < 60) return `há ${minutos} min`;
+  if (minutos < 1440) return `há ${Math.floor(minutos / 60)} h`;
+  if (minutos < 10080) return `há ${Math.floor(minutos / 1440)} d`;
+  return timestamp.toDate().toLocaleDateString("pt-BR");
+}
+let dialogComentarios = null;
+function fecharComentariosAtivos() {
+  if (dialogComentarios?.open) dialogComentarios.close();
+}
+function chaveSalvos() { return `iv-salvos:${auth.currentUser?.uid || "visitante"}`; }
+function lerSalvos() {
+  try { const dados = JSON.parse(localStorage.getItem(chaveSalvos()) || "[]"); return new Set(Array.isArray(dados) ? dados : []); }
+  catch { return new Set(); }
+}
+let soSalvos = false;
+let temaFeed = "";
+const normalizarBuscaFeed = texto => String(texto || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+function atualizarFiltrosFeed() {
+  const salvos = lerSalvos();
+  let visiveis = 0;
+  for (const post of postsSalvos) {
+    const card = cardsPorPost.get(post.id)?.card;
+    if (!card) continue;
+    const salvo = salvos.has(post.id);
+    const botao = card.querySelector(".post-salvar");
+    botao?.setAttribute("aria-pressed", String(salvo));
+    botao?.setAttribute("aria-label", salvo ? "Remover dos salvos" : "Salvar publicação neste dispositivo");
+    card.hidden = (soSalvos && !salvo) || (temaFeed && !normalizarBuscaFeed(`${post.titulo} ${post.texto}`).includes(normalizarBuscaFeed(temaFeed)));
+    if (!card.hidden) visiveis++;
+  }
+  const estado = document.getElementById("feed-filtro-vazio");
+  if (estado) estado.hidden = !postsSalvos.length || !!visiveis || (!soSalvos && !temaFeed);
+  document.getElementById("feed-salvos")?.setAttribute("aria-pressed", String(soSalvos));
+  document.getElementById("feed-todos")?.setAttribute("aria-pressed", String(!soSalvos && !temaFeed));
+  document.querySelectorAll("[data-tema-feed]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.temaFeed === temaFeed)));
+  document.querySelectorAll("[data-tema-contagem]").forEach(el => {
+    el.textContent = String(postsSalvos.filter(post => normalizarBuscaFeed(`${post.titulo} ${post.texto}`).includes(normalizarBuscaFeed(el.dataset.temaContagem))).length);
+  });
+}
+document.getElementById("feed-salvos")?.addEventListener("click", () => { soSalvos = !soSalvos; temaFeed = ""; atualizarFiltrosFeed(); });
+document.getElementById("feed-todos")?.addEventListener("click", () => { soSalvos = false; temaFeed = ""; atualizarFiltrosFeed(); });
+document.querySelectorAll("[data-tema-feed]").forEach(b => b.addEventListener("click", () => { temaFeed = temaFeed === b.dataset.temaFeed ? "" : b.dataset.temaFeed; soSalvos = false; atualizarFiltrosFeed(); }));
+window.matchMedia("(max-width: 860px)").addEventListener("change", event => { if (event.matches && temaFeed) { temaFeed = ""; atualizarFiltrosFeed(); } });
+let ultimoLinkPost = "";
+function abrirPostCompartilhado() {
+  const hash = location.hash;
+  if (!hash.startsWith("#post-")) { ultimoLinkPost = ""; return; }
+  if (ultimoLinkPost === hash || !postsCarregados) return;
+  const card = document.getElementById(hash.slice(1));
+  ultimoLinkPost = hash;
+  if (!card) { mostrarMensagem("Esta publicação não está disponível.", "aviso"); return; }
+  soSalvos = false; temaFeed = ""; atualizarFiltrosFeed();
+  card.scrollIntoView({block: "center", behavior: "instant"});
+  card.classList.add("post-destaque-notificacao");
+  setTimeout(() => card.classList.remove("post-destaque-notificacao"), 1800);
+}
+async function compartilharPost(post) {
+  const url = new URL(location.href);
+  url.hash = `post-${post.id}`;
+  try {
+    if (navigator.share) { await navigator.share({title: post.titulo || "Inovação Verde", url: url.href}); return; }
+    if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(url.href); mostrarMensagem("Link da publicação copiado."); return; }
+  } catch (erro) { if (erro.name === "AbortError") return; }
+  window.prompt("Copie o link da publicação:", url.href);
+}
+
 const filtrosComunidade = document.querySelector(".filtros-comunidade");
 filtrosComunidade?.addEventListener("click", event => {
   const botao = event.target.closest(".filtro-post");
@@ -1605,6 +1706,8 @@ onSnapshot(consultaPosts, snapshot => {
 });
 // Cada publicação é dona das suas próprias consultas e elementos.
 function liberarCardPost(postId) {
+  const dialog = cardsPorPost.get(postId)?.card.querySelector(".dialog-comentarios");
+  if (dialog?.open) { dialog.close(); if (dialogComentarios === dialog) dialogComentarios = null; document.body.classList.remove("comentarios-dialog-aberto"); }
   for (const listeners of [unsubscribeReacoes, unsubscribeContagemComentarios]) {
     listeners.get(postId)?.();
     listeners.delete(postId);
@@ -1650,7 +1753,7 @@ function compararCards(a, b) {
 }
 
 function reordenarCards() {
-  if (!feed) return;
+  if (!feed || dialogComentarios?.open) return;
   const cards = [...feed.querySelectorAll(":scope > .post-comunidade")].sort(compararCards);
   cards.forEach((card, indice) => {
     if (feed.children[indice] !== card) feed.insertBefore(card, feed.children[indice] || null);
@@ -1692,7 +1795,7 @@ function renderizarPosts() {
     }
   }
   if (!postsSalvos.length) {
-    if (!feed.querySelector(".feed-vazio")) {
+    if (!feed.querySelector(".feed-vazio") || feed.querySelector(".feed-skeleton")) {
       const vazio = document.createElement("div");
       vazio.className = "feed-vazio";
       vazio.textContent = "Nenhuma publicação encontrada.";
@@ -1703,6 +1806,7 @@ function renderizarPosts() {
     return;
   }
   feed.querySelector(".feed-vazio")?.remove();
+  feed.querySelector(".feed-skeleton")?.remove();
   const novos = document.createDocumentFragment();
   for (const post of postsSalvos) {
     const assinatura = assinaturaPost(post);
@@ -1722,11 +1826,14 @@ function renderizarPosts() {
   }
   feed.appendChild(novos);
   reordenarCards();
+  atualizarFiltrosFeed();
+  abrirPostCompartilhado();
 }
 
 // A navegação notifica o módulo sem depender de um novo acesso ao Firebase.
 document.addEventListener("site:pagechange", event => {
-  if (event.detail.page === "comunidade") agendarRenderPosts();
+  if (event.detail.page === "comunidade") { agendarRenderPosts(); }
+  else fecharComentariosAtivos();
 });
 
 function criarCardPost(post) {
@@ -1762,8 +1869,12 @@ function criarCardPost(post) {
   usernameAutor.textContent = usernamePost ? `@${usernamePost}` : "";
   const data = document.createElement("span");
   data.className = "post-data";
-  data.textContent = formatarData(post.criadoEm);
-  autorArea.append(autorLinha, usernameAutor, data);
+  data.textContent = tempoRelativo(post.criadoEm);
+  data.title = formatarData(post.criadoEm);
+  const meta = document.createElement("div");
+  meta.className = "post-meta";
+  meta.append(usernameAutor, data);
+  autorArea.append(autorLinha, meta);
   cabecalho.append(avatar, autorArea);
 
   const postMenuWrap = document.createElement("div");
@@ -1771,7 +1882,7 @@ function criarCardPost(post) {
   const postMenuBotao = document.createElement("button");
   postMenuBotao.type = "button";
   postMenuBotao.className = "post-menu-botao";
-  postMenuBotao.textContent = "•••";
+  postMenuBotao.append(iconeFeed("more"));
   postMenuBotao.setAttribute("aria-label", "Opções da publicação");
   postMenuBotao.setAttribute("aria-expanded", "false");
   const postMenu = document.createElement("div");
@@ -1871,6 +1982,20 @@ function criarCardPost(post) {
   card.append(cabecalho, titulo);
 
   card.appendChild(texto);
+  if ((post.texto || "").length > 320 || (post.texto || "").split("\n").length > 6) {
+    texto.classList.add("post-texto-recolhido");
+    const expandir = document.createElement("button");
+    expandir.type = "button";
+    expandir.className = "post-ler-mais";
+    expandir.textContent = "Ler mais";
+    expandir.setAttribute("aria-expanded", "false");
+    expandir.addEventListener("click", () => {
+      const recolhido = texto.classList.toggle("post-texto-recolhido");
+      expandir.textContent = recolhido ? "Ler mais" : "Ver menos";
+      expandir.setAttribute("aria-expanded", String(!recolhido));
+    });
+    card.appendChild(expandir);
+  }
   if (post.imagem) {
     const miniatura = document.createElement("button");
     miniatura.type = "button";
@@ -1897,37 +2022,92 @@ function criarCardPost(post) {
   btnComentar.type = "button";
   btnComentar.className = "btn-comentar";
   btnComentar.setAttribute("aria-expanded", "false");
-  const iconeComentario = document.createElement("span");
-  iconeComentario.textContent = "💬";
+  const iconeComentario = iconeFeed("comment");
+  btnComentar.setAttribute("aria-label", "Abrir comentários");
+  btnComentar.setAttribute("aria-haspopup", "dialog");
   const textoComentario = document.createElement("span");
   textoComentario.textContent = "Comentários";
   const contadorComentarios = document.createElement("span");
   contadorComentarios.className = "comentarios-contador";
   contadorComentarios.textContent = String(stats.comentarios);
   btnComentar.append(iconeComentario, textoComentario, contadorComentarios);
-  acoes.append(votacao.container, btnComentar);
+  const compartilhar = document.createElement("button");
+  compartilhar.type = "button";
+  compartilhar.className = "post-acao-icone post-compartilhar";
+  compartilhar.setAttribute("aria-label", "Compartilhar publicação");
+  compartilhar.title = "Compartilhar";
+  compartilhar.append(iconeFeed("share"));
+  compartilhar.addEventListener("click", () => compartilharPost(post));
+  const salvar = document.createElement("button");
+  salvar.type = "button";
+  salvar.className = "post-acao-icone post-salvar";
+  salvar.title = "Salvar neste dispositivo";
+  salvar.append(iconeFeed("bookmark"));
+  salvar.addEventListener("click", () => {
+    const salvos = lerSalvos();
+    if (salvos.has(post.id)) salvos.delete(post.id); else salvos.add(post.id);
+    try { localStorage.setItem(chaveSalvos(), JSON.stringify([...salvos])); atualizarFiltrosFeed(); }
+    catch { mostrarMensagem("Não foi possível salvar neste navegador.", "aviso"); }
+  });
+  acoes.append(votacao.container, btnComentar, compartilhar, salvar);
   card.appendChild(acoes);
   votacao.cima.addEventListener("click", () => registrarReacao(post.id, "like", card));
   votacao.baixo.addEventListener("click", () => registrarReacao(post.id, "dislike", card));
   observarReacoes(post.id, card, votacao);
   observarContagemComentarios(post.id, card, contadorComentarios);
-  const areaComentarios = document.createElement("div");
-  areaComentarios.className = "area-comentarios";
-  areaComentarios.hidden = true;
+  const areaComentarios = document.createElement("dialog");
+  areaComentarios.className = "area-comentarios dialog-comentarios";
+  areaComentarios.setAttribute("aria-label", "Comentários da publicação");
+  const topo = document.createElement("header");
+  topo.className = "dialog-comentarios-topo";
+  const cabecalhoComentarios = document.createElement("div");
+  const tituloComentarios = document.createElement("h3");
+  tituloComentarios.textContent = "Comentários";
+  const subtitulo = document.createElement("p");
+  subtitulo.textContent = post.titulo || "Publicação";
+  cabecalhoComentarios.append(tituloComentarios, subtitulo);
+  const fechar = document.createElement("button");
+  fechar.type = "button";
+  fechar.className = "post-acao-icone";
+  fechar.setAttribute("aria-label", "Fechar comentários");
+  fechar.append(iconeFeed("close"));
+  fechar.addEventListener("click", () => areaComentarios.close());
+  topo.append(cabecalhoComentarios, fechar);
+  const ordem = document.createElement("select");
+  ordem.className = "comentarios-ordem";
+  ordem.setAttribute("aria-label", "Ordenar comentários");
+  for (const [valor, rotulo] of [["recentes", "Mais recentes"], ["curtidos", "Mais curtidos"], ["antigos", "Mais antigos"]]) {
+    const opcao = document.createElement("option"); opcao.value = valor; opcao.textContent = rotulo; ordem.append(opcao);
+  }
   const lista = document.createElement("div");
   lista.className = "lista-comentarios";
-  areaComentarios.appendChild(lista);
+  lista.dataset.ordem = "recentes";
+  ordem.addEventListener("change", () => { lista.dataset.ordem = ordem.value; ordenarComentariosVisiveis(lista); });
+  areaComentarios.append(topo, ordem, lista);
   btnComentar.addEventListener("click", async () => {
-    areaComentarios.hidden = !areaComentarios.hidden;
-    btnComentar.setAttribute("aria-expanded", String(!areaComentarios.hidden));
-    if (!areaComentarios.hidden) {
-      comentariosAbertos.set(post.id, lista);
-      await carregarComentarios(post.id, lista);
-    } else {
+    if (areaComentarios.open) return;
+    fecharComentariosAtivos();
+    areaComentarios.showModal();
+    dialogComentarios = areaComentarios;
+    document.body.classList.add("comentarios-dialog-aberto");
+    btnComentar.setAttribute("aria-expanded", "true");
+    comentariosAbertos.set(post.id, lista);
+    await carregarComentarios(post.id, lista);
+  });
+  areaComentarios.addEventListener("close", () => {
+    if (areaComentarios.open) return;
+    btnComentar.setAttribute("aria-expanded", "false");
+    if (comentariosAbertos.get(post.id) === lista) {
       comentariosAbertos.delete(post.id);
       carregamentosComentarios.delete(post.id);
       limparListenersCurtidasDoPost(post.id);
     }
+    if (dialogComentarios === areaComentarios) { dialogComentarios = null; document.body.classList.remove("comentarios-dialog-aberto"); reordenarCards(); }
+  });
+  areaComentarios.addEventListener("click", event => {
+    if (event.target !== areaComentarios) return;
+    const r = areaComentarios.getBoundingClientRect();
+    if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) areaComentarios.close();
   });
   if (auth.currentUser) {
     const formulario = document.createElement("form");
@@ -1939,13 +2119,16 @@ function criarCardPost(post) {
     input.required = true;
     const botao = document.createElement("button");
     botao.type = "submit";
-    botao.textContent = "Enviar";
+    botao.append(iconeFeed("send"));
+    botao.setAttribute("aria-label", "Enviar comentário");
+    input.setAttribute("aria-label", "Escreva um comentário");
     formulario.append(input, botao);
     formulario.addEventListener("submit", async event => {
       event.preventDefault();
-      if (!usuarioPodeInteragir()) return;
+      if (botao.disabled || !usuarioPodeInteragir()) return;
       const comentario = input.value.trim();
       if (!comentario) return;
+      botao.disabled = true;
       try {
         const usuario = auth.currentUser;
         const comentarioRef = await addDoc(
@@ -1973,7 +2156,7 @@ function criarCardPost(post) {
       } catch (erro) {
         console.error("Erro ao comentar:", erro);
         mostrarMensagem(`Não foi possível comentar (${erro.code || "erro"}).`, "erro", 8000);
-      }
+      } finally { botao.disabled = false; }
     });
     areaComentarios.appendChild(formulario);
   } else {
@@ -1997,7 +2180,7 @@ function criarControleVotacao() {
   cima.setAttribute("aria-pressed", "false");
   const setaCima = document.createElement("span");
   setaCima.className = "icone-voto";
-  setaCima.textContent = "▲";
+  setaCima.append(iconeFeed("like"));
   const contadorLikes = document.createElement("span");
   contadorLikes.className = "contador-voto contador-like";
   contadorLikes.textContent = "0";
@@ -2012,7 +2195,7 @@ function criarControleVotacao() {
   baixo.setAttribute("aria-pressed", "false");
   const setaBaixo = document.createElement("span");
   setaBaixo.className = "icone-voto";
-  setaBaixo.textContent = "▼";
+  setaBaixo.append(iconeFeed("dislike"));
   const contadorDislikes = document.createElement("span");
   contadorDislikes.className = "contador-voto contador-dislike";
   contadorDislikes.textContent = "0";
@@ -2168,7 +2351,8 @@ function observarContagemComentarios(postId, card, contador) {
   unsubscribeContagemComentarios.set(postId, unsubscribe);
 }
 async function registrarReacao(postId, tipo, card) {
-  if (!usuarioPodeInteragir()) return;
+  if (card.dataset.votoPendente || !usuarioPodeInteragir()) return;
+  card.dataset.votoPendente = "true";
   const usuario = auth.currentUser;
   const ref = doc(db, "posts", postId, "reacoes", usuario.uid);
   const atual = card.dataset.minhaReacao || "";
@@ -2208,7 +2392,7 @@ async function registrarReacao(postId, tipo, card) {
       "erro",
       8000
     );
-  }
+  } finally { delete card.dataset.votoPendente; }
 }
 // --- Comentários, respostas e moderação ---
 let menuComentarioAberto = null;
@@ -2355,6 +2539,8 @@ async function carregarRespostasDoComentario(
   elemento,
   abrirFormularioResposta
 ) {
+  const prefixoCurtidas = `${postId}:resposta:${comentarioId}:`;
+  for (const [chave, cancelar] of unsubscribeCurtidasItens) if (chave.startsWith(prefixoCurtidas)) { cancelar(); unsubscribeCurtidasItens.delete(chave); }
   elemento.replaceChildren();
   try {
     const resultado = await getDocs(
@@ -2404,7 +2590,8 @@ async function carregarRespostasDoComentario(
       const username = document.createElement("div");
       username.className = "comentario-username";
       const handle = obterUsernamePorUid(resposta.uid, "");
-      username.textContent = handle ? `@${handle}` : "";
+      username.textContent = [handle ? `@${handle}` : "", tempoRelativo(resposta.criadoEm)].filter(Boolean).join(" · ");
+      username.title = formatarData(resposta.criadoEm);
       const texto = document.createElement("div");
       texto.className = "comentario-texto resposta-texto";
       if (resposta.respondendoA) {
@@ -2520,6 +2707,16 @@ async function carregarRespostasDoComentario(
     elemento.textContent = "Erro ao carregar respostas.";
   }
 }
+function ordenarComentariosVisiveis(lista) {
+  if (!lista) return;
+  const ordem = lista.dataset.ordem;
+  const blocos = [...lista.querySelectorAll(":scope > .comentario-bloco")];
+  blocos.sort((a,b) => {
+    if (ordem === "curtidos") { const diff = Number(b.dataset.curtidas || 0) - Number(a.dataset.curtidas || 0); if (diff) return diff; }
+    return (ordem === "antigos" ? 1 : -1) * (Number(a.dataset.criado) - Number(b.dataset.criado));
+  });
+  blocos.forEach((bloco, i) => { if (lista.children[i] !== bloco) lista.insertBefore(bloco, lista.children[i] || null); });
+}
 async function carregarComentarios(postId, elemento) {
   if (!elemento.isConnected || !comentariosAbertos.has(postId)) return;
   const versao = Symbol("comentarios");
@@ -2554,6 +2751,7 @@ async function carregarComentarios(postId, elemento) {
     itens.forEach(({ ref: item, dados: comentario }) => {
       const bloco = document.createElement("div");
       bloco.className = "comentario-bloco";
+      bloco.dataset.criado = String(comentario.criadoEm?.toMillis?.() || 0);
       const caixa = document.createElement("div");
       caixa.className = "comentario comentario-principal";
       const avatar = document.createElement("div");
@@ -2575,7 +2773,8 @@ async function carregarComentarios(postId, elemento) {
       const username = document.createElement("div");
       username.className = "comentario-username";
       const handleComentario = obterUsernamePorUid(comentario.uid, "");
-      username.textContent = handleComentario ? `@${handleComentario}` : "";
+      username.textContent = [handleComentario ? `@${handleComentario}` : "", tempoRelativo(comentario.criadoEm)].filter(Boolean).join(" · ");
+      username.title = formatarData(comentario.criadoEm);
       const corpo = document.createElement("div");
       corpo.className = "comentario-texto";
       corpo.textContent = comentario.texto || "";
@@ -2695,6 +2894,7 @@ async function carregarComentarios(postId, elemento) {
           menuComentarioAberto = null;
           menuBotao.setAttribute("aria-expanded", "false");
           if (!auth.currentUser) {
+            fecharComentariosAtivos();
             mostrarPainelAuth("login");
             areaAuth.hidden = false;
             mostrarMensagem(
@@ -2812,6 +3012,38 @@ async function carregarComentarios(postId, elemento) {
       const listaRespostas = document.createElement("div");
       listaRespostas.className = "lista-respostas-comentario";
       listaRespostas.hidden = true;
+      const verRespostas = document.createElement("button");
+      verRespostas.type = "button";
+      verRespostas.className = "comentario-ver-respostas";
+      verRespostas.setAttribute("aria-expanded", "false");
+      const qtd = respostasPorComentario.get(chaveResposta(postId, item.id));
+      verRespostas.textContent = qtd ? `Ver ${qtd} resposta${qtd === 1 ? "" : "s"}` : "Ver respostas";
+      let respostasExpandidas = false;
+      const carregarRespostasVisiveis = async () => {
+        respostasExpandidas = true;
+        verRespostas.setAttribute("aria-expanded", "true");
+        verRespostas.textContent = "Ocultar respostas";
+        listaRespostas.hidden = false;
+        await carregarRespostasDoComentario(postId, item.id, listaRespostas, abrirFormularioResposta);
+        if (!respostasExpandidas) { listaRespostas.hidden = true; return; }
+        listaRespostas.hidden = false;
+        if (!listaRespostas.children.length && !listaRespostas.textContent.trim()) listaRespostas.textContent = "Nenhuma resposta ainda.";
+      };
+      verRespostas.addEventListener("click", async () => {
+        if (verRespostas.disabled) return;
+        if (respostasExpandidas) {
+          respostasExpandidas = false;
+          listaRespostas.hidden = true;
+          verRespostas.setAttribute("aria-expanded", "false");
+          const n = respostasPorComentario.get(chaveResposta(postId, item.id)) || 0;
+          verRespostas.textContent = n ? `Ver ${n} resposta${n === 1 ? "" : "s"}` : "Ver respostas";
+          const prefixo = `${postId}:resposta:${item.id}:`;
+          for (const [chave, cancelar] of unsubscribeCurtidasItens) if (chave.startsWith(prefixo)) { cancelar(); unsubscribeCurtidasItens.delete(chave); }
+        } else {
+          verRespostas.disabled = true;
+          try { await carregarRespostasVisiveis(); } finally { verRespostas.disabled = false; }
+        }
+      });
       formResposta.addEventListener("submit", async event => {
         event.preventDefault();
         if (!usuarioPodeInteragir()) return;
@@ -2852,12 +3084,7 @@ async function carregarComentarios(postId, elemento) {
           });
           inputResposta.value = "";
           formResposta.hidden = true;
-          await carregarRespostasDoComentario(
-            postId,
-            item.id,
-            listaRespostas,
-            abrirFormularioResposta
-          );
+          await carregarRespostasVisiveis();
           atualizarContagemComentariosPost(postId);
           mostrarMensagem("Resposta enviada.");
         } catch (erro) {
@@ -2869,15 +3096,10 @@ async function carregarComentarios(postId, elemento) {
           );
         }
       });
-      bloco.append(caixa, formResposta, listaRespostas);
+      bloco.append(caixa, formResposta, verRespostas, listaRespostas);
       elemento.appendChild(bloco);
-      carregarRespostasDoComentario(
-        postId,
-        item.id,
-        listaRespostas,
-        abrirFormularioResposta
-      );
     });
+    ordenarComentariosVisiveis(elemento);
   } catch (erro) {
     console.error("Erro ao carregar comentários:", erro);
     elemento.textContent = "Erro ao carregar comentários.";
@@ -3059,6 +3281,7 @@ function adminAbrirPost(postId) {
       mostrarMensagem("A publicação não está mais disponível.", "aviso");
       return;
     }
+    soSalvos = false; temaFeed = ""; atualizarFiltrosFeed();
     card.scrollIntoView({
       behavior: "smooth",
       block: "center"

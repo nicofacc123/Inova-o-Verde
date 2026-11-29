@@ -20,7 +20,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Montserrat:wght@700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=fc714e49e829">
+  <link rel="stylesheet" href="style.css?v=c6611c23c5cd">
 </head>
 <body>
 
@@ -639,8 +639,27 @@
         </div>
       </div>
 
-      <div id="feed-comunidade">
-        <div class="feed-vazio">Carregando publicações...</div>
+      <div class="comunidade-layout">
+        <div class="comunidade-coluna-feed">
+          <div class="feed-controles" aria-label="Filtrar publicações">
+            <button type="button" id="feed-todos" aria-pressed="true">Todas</button>
+            <button type="button" id="feed-salvos" aria-pressed="false">Salvas neste dispositivo</button>
+          </div>
+          <p id="feed-filtro-vazio" class="feed-vazio" hidden>Nenhuma publicação neste filtro.</p>
+          <div id="feed-comunidade">
+            <div class="feed-skeleton" role="status" aria-label="Carregando publicações">
+              <div class="feed-skeleton-card" aria-hidden="true"><i></i><b></b><b></b><b></b></div>
+              <div class="feed-skeleton-card" aria-hidden="true"><i></i><b></b><b></b><b></b></div>
+            </div>
+          </div>
+        </div>
+        <aside class="comunidade-assuntos" aria-label="Assuntos da comunidade">
+          <h3>Explore assuntos</h3><p>Publicações que mencionam cada tema.</p>
+          <button type="button" data-tema-feed="Sustentabilidade" aria-pressed="false"><span>Sustentabilidade</span><small data-tema-contagem="Sustentabilidade">—</small></button>
+          <button type="button" data-tema-feed="Reciclagem" aria-pressed="false"><span>Reciclagem</span><small data-tema-contagem="Reciclagem">—</small></button>
+          <button type="button" data-tema-feed="Inovação" aria-pressed="false"><span>Inovação</span><small data-tema-contagem="Inovação">—</small></button>
+          <button type="button" data-tema-feed="Empreendedorismo" aria-pressed="false"><span>Empreendedorismo</span><small data-tema-contagem="Empreendedorismo">—</small></button>
+        </aside>
       </div>
     </section>
 
@@ -1039,7 +1058,7 @@
     </form>
   </dialog>
 
-  <script src="script.js?v=8f1d6a57aaa4"></script>
-  <script type="module" src="community.js?v=375633c4bbda"></script>
+  <script src="script.js?v=fa354d3cd6f7"></script>
+  <script type="module" src="community.js?v=9e85251a97e7"></script>
 </body>
 </html>
