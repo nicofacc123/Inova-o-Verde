@@ -63,7 +63,6 @@ function usuarioEhAdmin(usuario = auth.currentUser) {
 
 // --- Referências da interface ---
 const areaAuth = document.getElementById("area-auth");
-const comunidadeTopoAuth = document.getElementById("comunidade-topo-auth");
 const painelCadastro = document.getElementById("painel-cadastro");
 const painelLogin = document.getElementById("painel-login");
 const tabCadastro = document.getElementById("tab-cadastro");
@@ -790,6 +789,49 @@ let authResolvido = false;
 let authEmEnvio = false;
 let authAutoExibido = false;
 
+// Ajusta apenas a janela de acesso à área visível acima do teclado móvel.
+const authMobile = window.matchMedia("(max-width: 860px)");
+let authViewportRaf = 0;
+function atualizarViewportAuth() {
+  if (!areaAuth.open) return;
+  if (!authMobile.matches) {
+    areaAuth.removeAttribute("data-viewport-compact");
+    for (const prop of ["--auth-visible-top", "--auth-visible-bottom", "--auth-visible-height"]) areaAuth.style.removeProperty(prop);
+    return;
+  }
+  const viewport = window.visualViewport;
+  const altura = viewport?.height || window.innerHeight;
+  const topo = Math.max(0, viewport?.offsetTop || 0);
+  const fundo = Math.max(0, window.innerHeight - topo - altura);
+  areaAuth.style.setProperty("--auth-visible-top", `${topo}px`);
+  areaAuth.style.setProperty("--auth-visible-bottom", `${fundo}px`);
+  areaAuth.style.setProperty("--auth-visible-height", `${altura}px`);
+  areaAuth.toggleAttribute("data-viewport-compact", altura < 480);
+
+  // Mantém o campo ativo dentro da janela, sem rolar a página de fundo.
+  const campo = document.activeElement;
+  if (!areaAuth.contains(campo) || !campo.matches("input, textarea, select")) return;
+  const janela = areaAuth.getBoundingClientRect();
+  const cabecalho = areaAuth.querySelector(".auth-dialog-header");
+  const limiteSuperior = Math.max(janela.top, cabecalho?.getBoundingClientRect().bottom || janela.top) + 8;
+  const limiteInferior = Math.min(janela.bottom, topo + altura) - 8;
+  const campoRect = campo.getBoundingClientRect();
+  if (campoRect.bottom > limiteInferior) areaAuth.scrollTop += campoRect.bottom - limiteInferior;
+  else if (campoRect.top < limiteSuperior) areaAuth.scrollTop -= limiteSuperior - campoRect.top;
+}
+function agendarViewportAuth() {
+  if (!areaAuth.open || authViewportRaf) return;
+  authViewportRaf = requestAnimationFrame(() => {
+    authViewportRaf = 0;
+    atualizarViewportAuth();
+  });
+}
+window.visualViewport?.addEventListener("resize", agendarViewportAuth, { passive: true });
+window.visualViewport?.addEventListener("scroll", agendarViewportAuth, { passive: true });
+window.addEventListener("resize", agendarViewportAuth, { passive: true });
+areaAuth.addEventListener("focusin", agendarViewportAuth);
+
+
 // Cadastro guiado. A conta só é criada após a última etapa.
 const formCadastro = document.getElementById("form-cadastro");
 const cadastroEtapas = Array.from(formCadastro.querySelectorAll("[data-cadastro-etapa]"));
@@ -819,6 +861,7 @@ function mostrarEtapaCadastro(etapa, focar = true) {
   if (focar && areaAuth.open && !painelCadastro.hidden) {
     cadastroEtapas[cadastroEtapa - 1].querySelector("input")?.focus({ preventScroll: true });
     areaAuth.scrollTop = 0;
+    agendarViewportAuth();
   }
 }
 function erroEtapaCadastro(etapa, mensagem, campo) {
@@ -844,6 +887,7 @@ function abrirJanelaAuth(modo = "cadastro", aviso = "") {
     document.body.classList.add("auth-dialog-aberto");
     areaAuth.scrollTop = 0;
     authDialogClose.focus({ preventScroll: true });
+    agendarViewportAuth();
   }
 }
 function fecharJanelaAuth(forcar = false) {
@@ -895,6 +939,7 @@ function mostrarPainelAuth(modo) {
   tabLogin.classList.toggle("ativo", !cadastro);
   tabCadastro.setAttribute("aria-selected", String(cadastro));
   tabLogin.setAttribute("aria-selected", String(!cadastro));
+  if (areaAuth.open) { areaAuth.scrollTop = 0; agendarViewportAuth(); }
 }
 tabCadastro.addEventListener("click", () => mostrarPainelAuth("cadastro"));
 tabLogin.addEventListener("click", () => mostrarPainelAuth("login"));
@@ -1117,9 +1162,6 @@ onAuthStateChanged(auth, async usuario => {
   }, 0);
 });
 function atualizarInterfaceUsuario(usuario) {
-  if (comunidadeTopoAuth) {
-    comunidadeTopoAuth.hidden = Boolean(usuario);
-  }
   authGuest.hidden = Boolean(usuario);
   if (!usuario) {
     usuarioLogado.hidden = true;

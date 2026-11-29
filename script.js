@@ -895,7 +895,17 @@ function filtrarCasos(filtro, botao) {
     elemento.before(marcador);
     return { elemento, alvo, marcador };
   }).filter(Boolean);
+  // Reutiliza o mesmo botão de publicação nas duas interfaces.
+  const launcher = document.getElementById("publicacao-launcher");
+  const mobileSlot = document.getElementById("mobile-create-slot");
+  const launcherMarker = document.createComment("posição desktop: criar publicação");
+  launcher?.before(launcherMarker);
+  document.getElementById("mobile-community-profile")?.addEventListener("click", () => showPage("perfil"));
   function organizarComunidade() {
+    if (launcher && mobileSlot) {
+      if (desktop.matches) launcherMarker.after(launcher);
+      else mobileSlot.append(launcher);
+    }
     for (const { elemento, alvo, marcador } of destinos) {
       if (desktop.matches) alvo.append(elemento);
       else marcador.after(elemento);
@@ -923,6 +933,6 @@ function filtrarCasos(filtro, botao) {
   document.getElementById("desktop-feed-top")?.addEventListener("click", () => {
     const alvo = document.querySelector("#comunidade .feed-topo");
     alvo?.scrollIntoView({ block: "start", behavior: "instant" });
-    alvo?.querySelector("h3")?.focus({ preventScroll: true });
+    alvo?.querySelector("h2")?.focus({ preventScroll: true });
   });
 })();
