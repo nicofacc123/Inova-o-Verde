@@ -22,7 +22,9 @@ import {
   doc,
   setDoc,
   deleteDoc,
-  runTransaction
+  runTransaction,
+  where,
+  writeBatch
 } from "https://www.gstatic.com/firebasejs/12.18.0/firebase-firestore.js";
 
 // --- Configuração do Firebase ---
@@ -168,6 +170,8 @@ const perfisUsuarios = new Map();
 let perfilAtual = null;
 let fotoPerfilPendente = undefined;
 let notificacoesAtuais = [];
+let followNotifications = [];
+let stopFollowNotifications = null;
 let unsubscribeNotificacoes = null;
 const unsubscribeCurtidasItens = new Map();
 const adminUidsPublicos = new Set();
@@ -519,6 +523,7 @@ function textoDaNotificacao(notificacao) {
     return texto ? `${titulo}: ${texto}` : titulo;
   }
   const textos = {
+    novo_seguidor: `${nomeAtor} começou a seguir você.`,
     curtida_post: `${nomeAtor} curtiu sua publicação.`,
     comentario_post: `${nomeAtor} comentou na sua publicação.`,
     resposta_comentario: `${nomeAtor} respondeu seu comentário.`,
@@ -530,6 +535,7 @@ function textoDaNotificacao(notificacao) {
 function abrirDestinoNotificacao(notificacao) {
   notificacoesPainel.hidden = true;
   notificacoesBotao.setAttribute("aria-expanded", "false");
+  if (notificacao.tipo === "novo_seguidor") { window.showPage?.(publicProfileLink(notificacao.atorUid)); return; }
   if (notificacao.tipo === "aviso_admin" && !notificacao.postId) {
     return;
   }
@@ -537,7 +543,7 @@ function abrirDestinoNotificacao(notificacao) {
   window.setTimeout(() => {
     const card = document.getElementById(`post-${notificacao.postId}`);
     if (!card) return;
-    soSalvos = false; temaFeed = ""; limparBuscaFeed(); atualizarFiltrosFeed();
+    soSalvos = false; temaFeed = ""; limparBuscaFeed(); followResetFeed(); atualizarFiltrosFeed();
     card.scrollIntoView({
       behavior: "smooth",
       block: "center"
@@ -552,7 +558,7 @@ function abrirDestinoNotificacao(notificacao) {
 function renderizarNotificacoes() {
   if (!notificacoesLista) return;
   notificacoesLista.replaceChildren();
-  const ordenadas = [...notificacoesAtuais]
+  const ordenadas = [...notificacoesAtuais, ...followNotifications]
     .sort((a, b) => {
       const ta = a.criadoEm?.toMillis?.() || 0;
       const tb = b.criadoEm?.toMillis?.() || 0;
@@ -606,7 +612,7 @@ function renderizarNotificacoes() {
           await setDoc(
             doc(
               db,
-              "notificacoes",
+              notificacao._follow ? "notificacoesSeguidores" : "notificacoes",
               auth.currentUser.uid,
               "itens",
               notificacao.id
@@ -629,6 +635,7 @@ function iniciarNotificacoes(usuario) {
     unsubscribeNotificacoes = null;
   }
   notificacoesAtuais = [];
+  stopFollowNotifications?.(); stopFollowNotifications = null; followNotifications = [];
   if (!usuario?.uid) {
     if (notificacoesWrap) {
       notificacoesWrap.hidden = true;
@@ -643,6 +650,11 @@ function iniciarNotificacoes(usuario) {
     notificacoesWrap.hidden = false;
     notificacoesWrap.style.display = "block";
   }
+  stopFollowNotifications = onSnapshot(collection(db, "notificacoesSeguidores", usuario.uid, "itens"), snapshot => {
+    if (auth.currentUser?.uid !== usuario.uid) return;
+    followNotifications = snapshot.docs.map(item => ({...item.data(), id:item.id, _follow:true}));
+    renderizarNotificacoes();
+  }, erro => { console.warn("Notificações de seguidores indisponíveis:", erro.code); });
   unsubscribeNotificacoes = onSnapshot(
     collection(db, "notificacoes", usuario.uid, "itens"),
     snapshot => {
@@ -658,13 +670,13 @@ function iniciarNotificacoes(usuario) {
 async function marcarTodasNotificacoesComoLidas() {
   const usuario = auth.currentUser;
   if (!usuario?.uid) return;
-  const pendentes = notificacoesAtuais.filter(item => !item.lida);
+  const pendentes = [...notificacoesAtuais, ...followNotifications].filter(item => !item.lida);
   await Promise.all(
     pendentes.map(item =>
       setDoc(
         doc(
           db,
-          "notificacoes",
+          item._follow ? "notificacoesSeguidores" : "notificacoes",
           usuario.uid,
           "itens",
           item.id
@@ -1146,6 +1158,7 @@ onAuthStateChanged(auth, async usuario => {
   authResolvido = true;
   atualizarInterfaceUsuario(usuario);
   publicProfileRender();
+  followStartOwn(usuario);
   atualizarPainelAdmin(usuario);
   iniciarNotificacoes(usuario);
   const adminAtual = obterAdminAtual(usuario);
@@ -1222,6 +1235,7 @@ onSnapshot(collection(db, "usuarios"), snapshot => {
     if (elemento?.isConnected) carregarComentarios(postId, elemento);
   });
   publicProfileRender();
+  followRenderDialog();
 }, erro => { publicProfileUsersReady = true; publicProfileUsersError = true; publicProfileRender(); console.error("Erro ao carregar perfis:", erro); });
 
 onSnapshot(collection(db, "adminsPublicos"), snapshot => {
@@ -1838,13 +1852,13 @@ function atualizarFiltrosFeed() {
     const textoPost = normalizarBuscaFeed(`${post.titulo || ""} ${post.texto || ""}`);
     const autorPost = normalizarBuscaFeed(`${obterNomePorUid(post.uid, post.autor || "")} ${obterUsernamePorUid(post.uid, "")}`);
     const correspondeBusca = termos.every(termo => `${textoPost} ${autorPost}`.includes(termo));
-    card.hidden = Boolean((soSalvos && !salvo) || (temaFeed && !textoPost.includes(normalizarBuscaFeed(temaFeed))) || !correspondeBusca);
+    card.hidden = Boolean((ordenacaoAtual === "seguindo" && (!followOwnReady || followOwner !== auth.currentUser?.uid || !followOwn.has(post.uid))) || (soSalvos && !salvo) || (temaFeed && !textoPost.includes(normalizarBuscaFeed(temaFeed))) || !correspondeBusca);
     if (!card.hidden) visiveis++;
   }
   const estado = document.getElementById("feed-filtro-vazio");
   if (estado) {
-    estado.hidden = !postsSalvos.length || !!visiveis || (!soSalvos && !temaFeed && !buscaFeed);
-    estado.textContent = buscaFeed ? "Nenhuma publicação corresponde à sua busca." : "Nenhuma publicação neste filtro.";
+    estado.hidden = !postsCarregados || !!visiveis || (ordenacaoAtual !== "seguindo" && (!postsSalvos.length || (!soSalvos && !temaFeed && !buscaFeed)));
+    estado.textContent = ordenacaoAtual === "seguindo" && !followOwnReady ? (followOwnError ? "Não foi possível carregar quem você segue. Confira as permissões e tente novamente." : "Carregando quem você segue…") : buscaFeed ? "Nenhuma publicação corresponde à sua busca." : ordenacaoAtual === "seguindo" ? "Ainda não há publicações de pessoas que você segue." : "Nenhuma publicação neste filtro.";
   }
   const statusBusca = document.getElementById("feed-busca-status");
   if (statusBusca) statusBusca.textContent = buscaFeed && postsCarregados ? `${visiveis} ${visiveis === 1 ? "publicação encontrada" : "publicações encontradas"}` : "";
@@ -1875,7 +1889,7 @@ function abrirPostCompartilhado() {
   const card = document.getElementById(hash.slice(1));
   ultimoLinkPost = hash;
   if (!card) { mostrarMensagem("Esta publicação não está disponível.", "aviso"); return; }
-  soSalvos = false; temaFeed = ""; limparBuscaFeed(); atualizarFiltrosFeed();
+  soSalvos = false; temaFeed = ""; limparBuscaFeed(); followResetFeed(); atualizarFiltrosFeed();
   card.scrollIntoView({block: "center", behavior: "instant"});
   card.classList.add("post-destaque-notificacao");
   setTimeout(() => card.classList.remove("post-destaque-notificacao"), 1800);
@@ -1894,13 +1908,14 @@ const filtrosComunidade = document.querySelector(".filtros-comunidade");
 filtrosComunidade?.addEventListener("click", event => {
   const botao = event.target.closest(".filtro-post");
   if (!botao || !filtrosComunidade.contains(botao)) return;
+  if (botao.dataset.order === "seguindo" && !auth.currentUser) { abrirJanelaAuth("login", "Entre para acompanhar quem você segue."); return; }
   document.querySelectorAll(".filtro-post").forEach(btn => {
     btn.classList.toggle("ativo", btn === botao);
     btn.setAttribute("aria-pressed", String(btn === botao));
   });
   ordenacaoAtual = botao.dataset.order || "recentes";
 
-  reordenarCards();
+  reordenarCards(); atualizarFiltrosFeed();
 });
 
 const consultaPosts = query(collection(db, "posts"), orderBy("criadoEm", "desc"));
@@ -2015,6 +2030,7 @@ function renderizarPosts() {
     } else {
       feed.querySelector(".feed-vazio").textContent = "Nenhuma publicação encontrada.";
     }
+    atualizarFiltrosFeed();
     return;
   }
   feed.querySelector(".feed-vazio")?.remove();
@@ -4595,11 +4611,13 @@ function publicProfileRender() {
   const perfil = obterPerfil(uid);
   const posts = uid ? postsSalvos.filter(p => p.uid === uid) : [];
   if (!perfil && !posts.length) {
+    publicProfileUid = ""; followSyncView();
     pp("content").hidden = true; pp("status").hidden = false;
     pp("status").textContent = !publicProfileUsersReady || (!postsCarregados && !publicProfilePostsError) ? "Carregando perfil…" : publicProfileUsersError || publicProfilePostsError ? "Não foi possível carregar este perfil. Tente novamente mais tarde." : "Este perfil não está disponível.";
     return;
   }
   publicProfileUid = uid;
+  followSyncView();
   pp("status").hidden = true; pp("content").hidden = false;
   const nome = obterNomePorUid(uid, posts[0]?.autor || "Usuário");
   pp("name").textContent = nome;
@@ -4691,4 +4709,140 @@ document.addEventListener("site:pagechange",event=>{
   else { publicProfileStatsVersion++; publicProfileStatsKey="";publicProfileRoute="";publicProfileStatsResult=null; }
 });
 
-publicProfileRender();
+// Seguidores: relações públicas sem dados privados; notificações separadas.
+const followOwn = new Set();
+let followOwnReady = false, followOwnError = false, followOwner = "", followStopOwn = null;
+let followViewUid = "", followViewEpoch = 0, followStopView = [], followIn = null, followOut = null, followViewError = false;
+const followBusy = new Set();
+const followDialog = document.getElementById("follow-dialog");
+const followSearch = document.getElementById("follow-search");
+let followTab = "followers", followDialogUid = "";
+const followAction = document.getElementById("follow-action");
+function followEdgeId(actor, target) { return `${actor}~${target}`; }
+function followQuery(field, uid) { return query(collection(db,"seguidores"),where(field,"==",uid)); }
+function followSet(snapshot, field) { return new Set(snapshot.docs.map(d=>d.data()[field]).filter(x=>typeof x === "string")); }
+function followResetFeed() {
+  if (ordenacaoAtual !== "seguindo") return;
+  ordenacaoAtual = "recentes";
+  document.querySelectorAll(".filtro-post").forEach(b=>{const on=b.dataset.order==="recentes";b.classList.toggle("ativo",on);b.setAttribute("aria-pressed",String(on));});
+}
+function followStartOwn(user) {
+  followStopOwn?.(); followStopOwn=null; followOwn.clear(); followOwner=user?.uid||"";
+  followOwnReady=false; followOwnError=false;
+  if(followDialog.open)followDialog.close();
+  followResetView();
+  if (!user) { followResetFeed(); atualizarFiltrosFeed(); followSyncView(); return; }
+  const uid=user.uid;
+  followStopOwn=onSnapshot(followQuery("seguidorUid",uid), snap=>{
+    if(followOwner!==uid || auth.currentUser?.uid!==uid)return;
+    followOwn.clear(); for(const target of followSet(snap,"seguidoUid"))followOwn.add(target);
+    followOwnReady=true; followOwnError=false;
+    atualizarFiltrosFeed(); followRender();
+  },()=>{if(followOwner!==uid)return; followOwnReady=false; followOwnError=true; followOwn.clear(); atualizarFiltrosFeed(); followRender();});
+  followSyncView(); atualizarFiltrosFeed();
+}
+function followResetView() {
+  followViewEpoch++; followStopView.forEach(stop=>stop()); followStopView=[];
+  followViewUid="";followIn=null;followOut=null;followViewError=false;
+}
+function followSyncView() {
+  const page=document.body.dataset.activePage;
+  const uid=page==="perfil-publico"?publicProfileUid:page==="perfil"?auth.currentUser?.uid||"":"";
+  if(uid===followViewUid){followRender();return;}
+  if(followDialog.open)followDialog.close();
+  followResetView(); followViewUid=uid;
+  if(!uid){followRender();return;}
+  const epoch=followViewEpoch;
+  const listen=(field,other,save)=>onSnapshot(followQuery(field,uid),snap=>{
+    if(epoch!==followViewEpoch)return;
+    save(followSet(snap,other));followRender();
+  },()=>{if(epoch!==followViewEpoch)return;followViewError=true;save(null);followRender();});
+  followStopView.push(listen("seguidoUid","seguidorUid",v=>followIn=v));
+  if(uid!==followOwner)followStopView.push(listen("seguidorUid","seguidoUid",v=>followOut=v));
+  followRender();
+}
+function followOutSet(){return followViewUid===followOwner ? (followOwnReady?followOwn:null):followOut;}
+function followButtonState(button,uid){
+  const mine=auth.currentUser?.uid;
+  button.hidden=!uid||uid===mine;
+  const isFollowing=mine===followOwner&&followOwn.has(uid);
+  button.textContent=followBusy.has(uid)?"Salvando…":isFollowing?"Seguindo":"Seguir";
+  button.classList.toggle("is-following",isFollowing);
+  button.setAttribute("aria-pressed",String(isFollowing));
+  button.disabled=followBusy.has(uid)||Boolean(mine&&(mine!==followOwner||!followOwnReady));
+}
+function followRender(){
+  const publicPage=document.body.dataset.activePage==="perfil-publico";
+  const prefix=publicPage?"public":"private";
+  const sets=[followIn,followOutSet()];
+  ["followers","following"].forEach((key,i)=>{
+    const b=document.getElementById(`${prefix}-${key}`);
+    b.querySelector("strong").textContent=sets[i]?String(sets[i].size):"—";
+    b.disabled=!followViewUid||!sets[i];
+  });
+  const status=document.getElementById(`${prefix}-follow-status`);
+  status.textContent=followViewError||(followViewUid===followOwner&&followOwnError)?"Não foi possível carregar as conexões.":followViewUid&&sets.some(v=>!v)?"Carregando conexões…":"";
+  followButtonState(followAction,publicPage?followViewUid:"");
+  if(publicPage&&auth.currentUser&&followOwnError)status.textContent="Não foi possível carregar quem você segue. Confira as permissões do Firebase.";
+  followRenderDialog();
+}
+function followRenderDialog(){
+  if(!followDialog.open||followDialogUid!==followViewUid)return;
+  const list=document.getElementById("follow-dialog-list");
+  list.replaceChildren();
+  const set=followTab==="followers"?followIn:followOutSet();
+  const term=normalizarBuscaFeed(followSearch.value).replace(/@/g,"").trim();
+  if(!set){list.textContent="Não foi possível carregar a lista.";return;}
+  const ids=[...set].filter(uid=>normalizarBuscaFeed(`${obterNomePorUid(uid)} ${obterUsernamePorUid(uid)}`).includes(term)).sort((a,b)=>obterNomePorUid(a).localeCompare(obterNomePorUid(b),"pt-BR"));
+  if(!ids.length){list.textContent=term?"Nenhuma pessoa encontrada.":"Nenhuma pessoa nesta lista ainda.";return;}
+  for(const uid of ids){
+    const row=document.createElement("div");row.className="follow-person";
+    const link=document.createElement("button");link.type="button";link.className="follow-person-link";
+    const avatar=document.createElement("span");avatar.className="follow-avatar";aplicarAvatar(avatar,uid);
+    const text=document.createElement("span"),name=document.createElement("strong"),handle=document.createElement("small");
+    name.textContent=obterNomePorUid(uid); const username=obterUsernamePorUid(uid);handle.textContent=username?`@${username}`:"Membro da comunidade";
+    text.append(name,handle);link.append(avatar,text);
+    link.addEventListener("click",()=>{followDialog.close();window.showPage?.(publicProfileLink(uid));});
+    const button=document.createElement("button");button.type="button";button.className="public-profile-button follow-primary";followButtonState(button,uid);
+    button.addEventListener("click",()=>followToggle(uid));row.append(link,button);list.append(row);
+  }
+}
+function followOpenList(tab){
+  if(!followViewUid)return;
+  followDialogUid=followViewUid;followSearch.value="";
+  document.getElementById("follow-dialog-title").textContent=obterNomePorUid(followViewUid,"Conexões");
+  if(!followDialog.open)followDialog.showModal();followSelectTab(tab);
+}
+function followSelectTab(tab){followTab=tab;document.querySelectorAll("[data-follow-tab]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.followTab===tab)));followRenderDialog();}
+async function followToggle(target){
+  const actor=auth.currentUser?.uid;
+  if(!actor){if(followDialog.open)followDialog.close();abrirJanelaAuth("login","Entre para seguir pessoas da comunidade.");return;}
+  if(!target||target===actor||actor!==followOwner||!followOwnReady||followBusy.has(target))return;
+  followBusy.add(target);followRender();
+  const edge=doc(db,"seguidores",followEdgeId(actor,target));
+  const wasFollowing=followOwn.has(target);
+  try {
+    if(wasFollowing)await deleteDoc(edge);
+    else {
+      const batch=writeBatch(db);
+      batch.set(edge,{seguidorUid:actor,seguidoUid:target,criadoEm:serverTimestamp()});
+      batch.set(doc(db,"notificacoesSeguidores",target,"itens",actor),{destinatarioUid:target,atorUid:actor,tipo:"novo_seguidor",lida:false,criadoEm:serverTimestamp()});
+      await batch.commit();
+    }
+  } catch(error){
+    console.error("Erro ao alterar conexão:",error.code);
+    const msg=error.code==="permission-denied"?"Não foi possível alterar a conexão. Verifique as regras do Firebase ou atualize a página.":"Não foi possível alterar a conexão. Confira a internet e tente novamente.";
+    const status=document.getElementById(document.body.dataset.activePage==="perfil-publico"?"public-follow-status":"private-follow-status");
+    if(followDialog.open){const notice=document.createElement("p");notice.className="follow-status";notice.setAttribute("role","alert");notice.textContent=msg;document.getElementById("follow-dialog-list").prepend(notice);}
+    else status.textContent=msg;
+    window.setTimeout(()=>{if(status.textContent===msg)status.textContent="";},7000);
+  } finally {followBusy.delete(target);const lastStatus=document.getElementById(document.body.dataset.activePage==="perfil-publico"?"public-follow-status":"private-follow-status");const previous=lastStatus.textContent;const alert=followDialog.querySelector('[role="alert"]')?.textContent;followRender();if(previous.startsWith("Não foi possível alterar"))lastStatus.textContent=previous;if(alert&&followDialog.open){const p=document.createElement("p");p.setAttribute("role","alert");p.className="follow-status";p.textContent=alert;document.getElementById("follow-dialog-list").prepend(p);}}
+}
+followAction.addEventListener("click",()=>followToggle(followViewUid));
+document.querySelectorAll("[data-follow-list]").forEach(b=>b.addEventListener("click",()=>followOpenList(b.dataset.followList)));
+document.querySelectorAll("[data-follow-tab]").forEach(b=>b.addEventListener("click",()=>followSelectTab(b.dataset.followTab)));
+followSearch.addEventListener("input",followRenderDialog);
+document.getElementById("follow-dialog-close").addEventListener("click",()=>followDialog.close());
+followDialog.addEventListener("click",e=>{if(e.target===followDialog){const r=followDialog.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)followDialog.close();}});
+document.addEventListener("site:pagechange",followSyncView);
+publicProfileRender(); followSyncView();
