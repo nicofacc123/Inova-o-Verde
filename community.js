@@ -424,6 +424,7 @@ function atualizarInterfacePerfil(usuario = auth.currentUser) {
   const username = perfil?.username || "";
   const foto = perfil?.foto || "";
   definirImagemOuInicial(perfilAtalhoImg, perfilAtalhoInicial, foto, nome);
+  definirImagemOuInicial(document.getElementById("mobile-community-avatar-img"), document.getElementById("mobile-community-avatar-initial"), foto, nome);
   definirImagemOuInicial(perfilFotoAtual, perfilInicialGrande, foto, nome);
   if (perfilNomeExibicao) perfilNomeExibicao.textContent = nome;
   if (perfilUsernameExibicao) {

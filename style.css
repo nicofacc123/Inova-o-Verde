@@ -5201,25 +5201,44 @@ body.auth-dialog-aberto { overflow: hidden !important; }
   #comunidade .auth-guest-actions > button { margin: 0; min-width: 0; padding: 9px 8px; font-size: 13px; min-height: 44px; }
   #comunidade #usuario-logado:not([hidden]) { display: flex; gap: 10px; padding: 9px 12px; margin: 0 0 14px !important; background: var(--surface); border-color: var(--line); }
   #comunidade #usuario-logado > div { min-width: 0; flex: 1; }
-  #comunidade #usuario-logado small { font-size: 11px; }
+  #comunidade #usuario-logado small { display: none; }
   #comunidade #nome-usuario { overflow-wrap: anywhere; font-size: 14px; }
   #comunidade #usuario-logado #btn-sair { display: none; }
   #comunidade #mobile-community-profile { display: grid; place-items: center; flex: 0 0 44px; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 10px; background: var(--theme-subtle, var(--green-50)); color: var(--theme-accent, var(--green-800)); cursor: pointer; }
   #comunidade #mobile-community-profile svg { width: 20px; height: 20px; }
-  #comunidade .feed-topo { display: grid !important; gap: 10px !important; margin: 0 0 8px !important; }
-  #comunidade .feed-topo > div:first-child { display: flex !important; align-items: center; justify-content: space-between; gap: 8px; margin: 0 !important; }
+  #comunidade .feed-topo { display: grid !important; grid-template-columns: minmax(0, 1fr); justify-items: stretch; align-items: stretch; width: 100%; gap: 8px !important; margin: 0 0 4px !important; }
+  #comunidade .feed-topo > div:first-child { display: flex !important; align-items: center; justify-content: space-between; width: 100%; min-width: 0; gap: 8px; margin: 0 !important; }
   #comunidade .feed-topo h2 { font-size: 22px !important; line-height: 1.2 !important; color: var(--ink); margin: 0 !important; }
   #comunidade .feed-topo .comunidade-tag { display: none !important; }
   #comunidade:has(#usuario-logado:not([hidden])) #mobile-create-slot { display: block; flex: 0 0 auto; }
   #comunidade .publicacao-launcher { margin: 0 !important; }
   #comunidade .btn-publicacao-plus { display: flex; gap: 6px; min-width: 0 !important; min-height: 44px !important; height: auto !important; padding: 9px 13px !important; border-radius: 10px !important; font-size: 13px !important; box-shadow: none !important; }
-  #comunidade .filtros-comunidade { display: grid !important; grid-template-columns: repeat(3, minmax(0, 1fr)) !important; width: 100%; gap: 4px !important; padding: 4px !important; margin: 0 !important; background: var(--theme-subtle, var(--green-50)); border: 1px solid var(--line); border-radius: 12px; overflow: visible; }
+  #comunidade .filtros-comunidade { display: grid !important; grid-template-columns: repeat(3, minmax(0, 1fr)) !important; width: 100% !important; max-width: none !important; gap: 4px !important; padding: 4px !important; margin: 0 !important; background: var(--theme-subtle, var(--green-50)); border: 1px solid var(--line); border-radius: 12px; overflow: visible; }
   #comunidade .filtro-post { width: 100% !important; min-width: 0 !important; display: flex; align-items: center; justify-content: center; min-height: 44px !important; border: 1px solid transparent; border-radius: 8px !important; background: transparent; color: var(--text); padding: 6px 3px !important; font-size: 12px !important; line-height: 1.2; box-shadow: none !important; white-space: nowrap !important; }
   #comunidade .filtro-post.ativo { background: var(--surface); border-color: var(--line); color: var(--theme-accent, var(--green-800)); font-weight: 750; }
-  #comunidade .feed-controles { display: flex; gap: 5px; margin: 0 0 8px; }
+  #comunidade .feed-controles { display: flex; align-items: center; width: 100%; gap: 5px; margin: 0 0 6px; }
   #comunidade .feed-controles button { min-height: 44px; padding: 6px 12px; font-size: 12px; border-color: transparent; background: transparent; }
   #comunidade .feed-controles button[aria-pressed="true"] { color: var(--theme-accent, var(--green-800)); background: var(--green-100); }
   #comunidade #feed-salvos .community-desktop-icon { display: inline-block; width: 14px; height: 14px; margin-right: 5px; vertical-align: -2px; }
   #comunidade #feed-comunidade { margin-top: 0; }
+  #comunidade #mobile-community-avatar { display: grid; place-items: center; flex: 0 0 38px; width: 38px; height: 38px; border-radius: 50%; overflow: hidden; background: var(--green-100); color: var(--theme-accent, var(--green-800)); font-weight: 750; }
+  #mobile-community-avatar img { width: 100%; height: 100%; object-fit: cover; }
+  #mobile-community-avatar [hidden] { display: none !important; }
+  #comunidade #mobile-community-profile { background: transparent; }
+  #comunidade #mobile-feed-search-toggle { display: grid; place-items: center; margin-left: auto; flex: 0 0 44px; width: 44px; height: 44px; padding: 0; border-radius: 10px; color: var(--theme-accent, var(--green-800)); }
+  #mobile-feed-search-toggle svg { width: 21px; height: 21px; }
+  #comunidade #mobile-feed-search-slot.busca-aberta { display: block; margin-bottom: 9px; }
+  #comunidade #mobile-feed-search-slot.busca-aberta .desktop-feed-search { display: grid; gap: 4px; position: relative; }
+  #comunidade .desktop-feed-search label { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; white-space: nowrap; }
+  #comunidade .desktop-feed-search-field { display: flex; align-items: center; gap: 8px; padding: 0 10px; border: 1px solid var(--line); border-radius: 11px; background: var(--surface); color: var(--muted); }
+  #comunidade .desktop-feed-search-field:focus-within { border-color: var(--green-600); }
+  #comunidade .desktop-feed-search-field svg { display: block; flex: 0 0 18px; width: 18px; height: 18px; }
+  #comunidade #feed-busca { flex: 1; min-width: 0; width: 100%; border: 0; background: transparent; color: var(--ink); font: inherit; padding: 8px 0; outline: none; }
+  #comunidade .desktop-search-status { font-size: 12px; color: var(--muted); }
+  #comunidade .desktop-search-status:empty { display: none; }
+  #feed-comunidade .post-comunidade h4 { font-size: 17px !important; line-height: 1.3 !important; }
+  #feed-comunidade .post-texto { font-size: 14px !important; line-height: 1.5 !important; }
   #comunidade button:focus-visible { outline: 2px solid var(--green-600); outline-offset: 2px; }
 }
+
+@media (min-width: 861px) { #comunidade #mobile-feed-search-toggle { display: none; } }
