@@ -620,40 +620,10 @@
       </div>
 
       <div id="publicacao-launcher" class="publicacao-launcher" hidden>
-        <button type="button" id="btn-publicacao-plus" class="btn-publicacao-plus" aria-label="Criar publicação" aria-expanded="false">
+        <button type="button" id="btn-publicacao-plus" class="btn-publicacao-plus" aria-controls="criar-publicacao" aria-haspopup="dialog" aria-label="Criar publicação" aria-expanded="false">
           <span class="btn-publicacao-plus-icone" aria-hidden="true">+</span>
           <span class="btn-publicacao-plus-texto">Criar</span>
         </button>
-        <button type="button" id="btn-nova-publicacao" class="btn-nova-publicacao" hidden>Nova publicação</button>
-      </div>
-
-      <div id="criar-publicacao" class="criar-publicacao" hidden>
-        <div class="publicacao-cabecalho">
-          <h3>Nova publicação</h3>
-        </div>
-
-        <form id="form-publicacao">
-          <label for="post-titulo">Título</label>
-          <input type="text" id="post-titulo" maxlength="100" placeholder="Título da publicação" required>
-
-          <label for="post-texto">Conteúdo</label>
-          <textarea id="post-texto" maxlength="1500" placeholder="Escreva sua publicação..." required></textarea>
-
-          <label for="post-imagem">Imagem (opcional)</label>
-          <input type="file" id="post-imagem" accept="image/jpeg,image/png,image/webp">
-          <div id="post-imagem-preview" class="imagem-preview" hidden>
-            <img id="post-imagem-preview-img" alt="Prévia da imagem da publicação">
-            <button type="button" id="post-imagem-remover" class="btn-remover-imagem">Remover imagem</button>
-          </div>
-
-          <div class="publicar-rodape">
-            <span id="contador-texto">0 / 1500</span>
-            <div class="publicar-acoes">
-              <button type="button" id="btn-cancelar-publicacao" class="btn-cancelar-publicacao">Cancelar</button>
-              <button type="submit" id="btn-publicar" class="btn-comunidade">Publicar</button>
-            </div>
-          </div>
-        </form>
       </div>
 
       <div class="feed-topo">
@@ -785,7 +755,7 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6v15M12 6C9 3 5 3 2 4v15c4-1 7-1 10 2 3-3 6-3 10-2V4c-3-1-7-1-10 2Z"/></svg>
       <span>Aprender</span>
     </a>
-    <button class="mobile-tab mobile-create" id="mobile-create-post" type="button" aria-label="Criar publicação">
+    <button class="mobile-tab mobile-create" id="mobile-create-post" type="button" aria-controls="criar-publicacao" aria-expanded="false" aria-label="Criar publicação">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>
       <span>Criar</span>
     </button>
@@ -797,6 +767,42 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2"/></svg>
       <span>Perfil</span>
     </a>
+  </div>
+
+  <!-- Editor de publicação: modal no desktop, tela dedicada no celular. -->
+  <div id="criar-publicacao" class="composer-overlay" hidden>
+    <section class="composer" role="dialog" aria-labelledby="composer-title" tabindex="-1">
+      <header class="composer-header">
+        <h2 id="composer-title">Criar publicação</h2>
+        <button type="button" id="btn-cancelar-publicacao" class="composer-icon" aria-label="Fechar publicação" title="Fechar">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+        </button>
+      </header>
+      <form id="form-publicacao" class="composer-form">
+        <div class="composer-author">
+          <div id="composer-avatar" class="composer-avatar" aria-hidden="true">U</div>
+          <div class="composer-identity"><strong id="composer-name">Usuário</strong><span>Publicando na comunidade</span></div>
+        </div>
+        <div class="composer-fields">
+          <input type="text" id="post-titulo" maxlength="100" placeholder="Título da publicação" aria-label="Título da publicação" required autocomplete="off">
+          <textarea id="post-texto" maxlength="1500" placeholder="O que você quer compartilhar?" aria-label="Conteúdo da publicação" required></textarea>
+          <span id="contador-texto">0 / 1500</span>
+        </div>
+        <div id="post-imagem-preview" class="composer-preview" hidden>
+          <img id="post-imagem-preview-img" alt="Prévia da imagem da publicação">
+          <button type="button" id="post-imagem-remover" class="composer-icon" aria-label="Remover foto" title="Remover foto"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+        </div>
+        <p id="composer-error" class="composer-error" role="alert" hidden></p>
+        <div class="composer-actions">
+          <input type="file" id="post-imagem" accept="image/jpeg,image/png,image/webp" hidden>
+          <button type="button" id="composer-add-image" class="composer-photo">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m3 17 5-5 4 4 4-5 5 6"/></svg>
+            <span>Adicionar foto</span>
+          </button>
+          <button type="submit" id="btn-publicar" class="btn-comunidade composer-publish">Publicar</button>
+        </div>
+      </form>
+    </section>
   </div>
 
   <div id="admin-modal" class="admin-modal" hidden aria-hidden="true">

@@ -55,6 +55,12 @@ function resolvePageId(id) {
   return ({ noticias: "home", links: "praticas" })[id] || id;
 }
 function showPage(pageId, updateHash = true, scroll = true) {
+  const editorAberto = !document.getElementById("criar-publicacao").hidden;
+  if (editorAberto && !window.solicitarFechamentoPublicacao?.(false)) {
+    // Ao cancelar o descarte após Voltar, restaura a entrada do editor.
+    if (!updateHash && location.hash !== "#criar") history.pushState({ composer: true }, "", "#criar");
+    return false;
+  }
   const requestedId = pageId;
   pageId = resolvePageId(pageId);
   const target = document.getElementById(pageId);
@@ -75,7 +81,10 @@ function showPage(pageId, updateHash = true, scroll = true) {
     else link.removeAttribute("aria-current");
   });
   if (pageId === "perfil") document.getElementById("mobile-page-label").textContent = "Meu perfil";
-  if (updateHash && window.location.hash !== `#${requestedId}`) history.pushState(null, "", `#${requestedId}`);
+  if (updateHash && window.location.hash !== `#${requestedId}`) {
+    if (editorAberto && location.hash === "#criar") history.replaceState(null, "", `#${requestedId}`);
+    else history.pushState(null, "", `#${requestedId}`);
+  }
   closeMobilePanels();
   document.dispatchEvent(new CustomEvent("site:pagechange", { detail: { page: pageId } }));
   if (!scroll) return;
@@ -126,6 +135,12 @@ function scrollToLearningBlock(id) {
 }
 function restorePageFromHash() {
   const id = window.location.hash.slice(1) || "home";
+  if (id === "criar") {
+    if (!document.getElementById("criar-publicacao").hidden) return;
+    showPage("comunidade", false);
+    if (!window.abrirCriacaoPublicacao?.() && location.hash === "#criar") history.replaceState(null, "", "#comunidade");
+    return;
+  }
   const target = document.getElementById(resolvePageId(id));
   if (target?.classList.contains("page")) showPage(id, false);
 }
@@ -139,7 +154,8 @@ document.addEventListener("DOMContentLoaded", () => {
   document.querySelectorAll("img").forEach(img => {
     if (img.complete && img.naturalWidth === 0 && img.getAttribute("src")) img.classList.add("image-error");
   });
-  const id = window.location.hash.slice(1);
+  let id = window.location.hash.slice(1);
+  if (id === "criar") { id = "comunidade"; history.replaceState(null, "", "#comunidade"); }
   const valid = document.getElementById(resolvePageId(id))?.classList.contains("page");
   showPage(valid ? id : "home", false, Boolean(valid));
 });
@@ -154,9 +170,10 @@ for (const id of ["site-nav", "mobile-bottom-nav"]) {
   document.getElementById(id)?.addEventListener("click", navegarPeloMenu);
 }
 document.getElementById("mobile-create-post")?.addEventListener("click", () => {
+  if (!document.getElementById("criar-publicacao").hidden) return;
   showPage("comunidade");
-  // Reutiliza o fluxo existente, incluindo login e verificação do perfil.
-  document.getElementById("btn-nova-publicacao")?.click();
+  // Reutiliza a autenticação e o editor da comunidade.
+  window.abrirCriacaoPublicacao?.();
 });
 document.addEventListener("keydown", event => {
   if (event.key === "Escape") closeMobilePanels(true);

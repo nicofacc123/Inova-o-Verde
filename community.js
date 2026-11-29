@@ -71,9 +71,21 @@ const tabLogin = document.getElementById("tab-login");
 const usuarioLogado = document.getElementById("usuario-logado");
 const publicacaoLauncher = document.getElementById("publicacao-launcher");
 const btnPublicacaoPlus = document.getElementById("btn-publicacao-plus");
-const btnNovaPublicacao = document.getElementById("btn-nova-publicacao");
 const btnCancelarPublicacao = document.getElementById("btn-cancelar-publicacao");
 const criarPublicacao = document.getElementById("criar-publicacao");
+const composer = criarPublicacao.querySelector(".composer");
+const formPublicacao = document.getElementById("form-publicacao");
+const postTitulo = document.getElementById("post-titulo");
+const composerAvatar = document.getElementById("composer-avatar");
+const composerName = document.getElementById("composer-name");
+const composerError = document.getElementById("composer-error");
+const composerAddImage = document.getElementById("composer-add-image");
+const mobileCreate = document.getElementById("mobile-create-post");
+let composerOwner = null;
+let composerFocus = null;
+let composerPreviewVersion = 0;
+let composerBackground = [];
+const composerMobile = window.matchMedia("(max-width: 860px)");
 const nomeUsuario = document.getElementById("nome-usuario");
 const mensagem = document.getElementById("comunidade-mensagem");
 const feed = document.getElementById("feed-comunidade");
@@ -943,17 +955,13 @@ function atualizarInterfaceUsuario(usuario) {
     areaAuth.hidden = false;
     usuarioLogado.hidden = true;
     publicacaoLauncher.hidden = false;
-    btnNovaPublicacao.hidden = true;
-    criarPublicacao.hidden = true;
-    btnPublicacaoPlus.setAttribute("aria-expanded", "false");
+    if (!criarPublicacao.hidden) fecharCriacaoPublicacao({ restaurarFoco: false });
     mostrarPainelAuth("cadastro");
   } else {
     areaAuth.hidden = true;
     usuarioLogado.hidden = false;
     publicacaoLauncher.hidden = false;
-    btnNovaPublicacao.hidden = true;
-    criarPublicacao.hidden = true;
-    btnPublicacaoPlus.setAttribute("aria-expanded", "false");
+    if (!criarPublicacao.hidden && composerOwner !== usuario.uid) fecharCriacaoPublicacao({ restaurarFoco: false });
     nomeUsuario.replaceChildren();
     const identidadeLogada = document.createElement("span");
     identidadeLogada.className = "usuario-logado-identidade";
@@ -977,6 +985,7 @@ function atualizarInterfaceUsuario(usuario) {
     nomeUsuario.appendChild(identidadeLogada);
   }
   atualizarInterfacePerfil(usuario);
+  if (!criarPublicacao.hidden && usuario) atualizarAutorComposer();
   agendarRenderPosts();
 }
 
@@ -991,6 +1000,7 @@ onSnapshot(collection(db, "usuarios"), snapshot => {
   if (perfilMudou) {
     perfilAtual = perfisUsuarios.get(auth.currentUser.uid) || null;
     atualizarInterfacePerfil(auth.currentUser);
+    if (!criarPublicacao.hidden) atualizarAutorComposer();
   }
   renderizarNotificacoes();
   agendarRenderPosts();
@@ -1025,36 +1035,123 @@ function usuarioPodeInteragir() {
   }
   return true;
 }
-function fecharCriacaoPublicacao() {
-  criarPublicacao.hidden = true;
-  btnNovaPublicacao.hidden = true;
-  btnPublicacaoPlus.setAttribute("aria-expanded", "false");
+// --- Editor de publicações ---
+function atualizarAutorComposer() {
+  const uid = auth.currentUser?.uid;
+  composerName.textContent = obterNomePerfilAtual();
+  aplicarAvatar(composerAvatar, uid, composerName.textContent);
 }
-btnPublicacaoPlus.addEventListener("click", () => {
-  if (!usuarioPodeInteragir()) return;
-  if (!criarPublicacao.hidden) {
-    criarPublicacao.hidden = true;
-    btnNovaPublicacao.hidden = false;
-    btnPublicacaoPlus.setAttribute("aria-expanded", "true");
-    return;
-  }
-  const mostrarOpcao = btnNovaPublicacao.hidden;
-  btnNovaPublicacao.hidden = !mostrarOpcao;
-  btnPublicacaoPlus.setAttribute("aria-expanded", String(mostrarOpcao));
-});
-btnNovaPublicacao.addEventListener("click", () => {
-  if (!usuarioPodeInteragir()) return;
-  btnNovaPublicacao.hidden = true;
-  criarPublicacao.hidden = false;
-  btnPublicacaoPlus.setAttribute("aria-expanded", "true");
-  document.getElementById("post-titulo").focus();
-});
-btnCancelarPublicacao.addEventListener("click", () => {
-  document.getElementById("form-publicacao").reset();
-  contadorTexto.textContent = "0 / 1500";
-  postImagemPreview.hidden = true;
+function mostrarErroComposer(texto = "") {
+  composerError.textContent = texto;
+  composerError.hidden = !texto;
+}
+function limparImagemComposer() {
+  composerPreviewVersion++;
+  postImagemInput.value = "";
   postImagemPreviewImg.removeAttribute("src");
-  fecharCriacaoPublicacao();
+  postImagemPreview.hidden = true;
+  composerAddImage.querySelector("span").textContent = "Adicionar foto";
+}
+function atualizarEstadoComposer(aberto) {
+  document.body.classList.toggle("composer-open", aberto);
+  btnPublicacaoPlus.setAttribute("aria-expanded", String(aberto));
+  mobileCreate.classList.toggle("active-tab", aberto);
+  mobileCreate.setAttribute("aria-expanded", String(aberto));
+  const abaComunidade = document.querySelector('#mobile-bottom-nav [data-page="comunidade"]');
+  abaComunidade.classList.toggle("active-tab", !aberto && document.body.dataset.activePage === "comunidade");
+  if (aberto) {
+    abaComunidade.removeAttribute("aria-current");
+    mobileCreate.setAttribute("aria-current", "page");
+    composerBackground = [...document.querySelectorAll('body > .hero, body > .nav-shell, body > main, body > footer')].map(el => [el, el.inert]);
+    composerBackground.forEach(([el]) => { el.inert = true; });
+    atualizarViewportComposer();
+  } else {
+    mobileCreate.removeAttribute("aria-current");
+    if (document.body.dataset.activePage === "comunidade") abaComunidade.setAttribute("aria-current", "page");
+    composerBackground.forEach(([el, anterior]) => { el.inert = anterior; });
+    composerBackground = [];
+  }
+}
+function atualizarViewportComposer() {
+  if (criarPublicacao.hidden) return;
+  const viewport = window.visualViewport;
+  const mobile = composerMobile.matches;
+  composer.setAttribute("aria-modal", String(!mobile));
+  criarPublicacao.style.setProperty("--composer-viewport-height", `${viewport?.height || window.innerHeight}px`);
+  criarPublicacao.style.setProperty("--composer-viewport-top", `${viewport?.offsetTop || 0}px`);
+  const teclado = mobile && viewport?.scale === 1 && window.innerHeight - viewport.height > 140;
+  document.body.classList.toggle("composer-keyboard", Boolean(teclado));
+}
+function abrirCriacaoPublicacao() {
+  if (!criarPublicacao.hidden) return true;
+  if (!usuarioPodeInteragir()) return false;
+  composerOwner = auth.currentUser.uid;
+  composerFocus = document.activeElement;
+  window.closeMobilePanels?.();
+  atualizarAutorComposer();
+  mostrarErroComposer();
+  criarPublicacao.hidden = false;
+  atualizarEstadoComposer(true);
+  if (location.hash !== "#criar") history.pushState({ composer: true }, "", "#criar");
+  // Não abre o teclado automaticamente no celular.
+  (composerMobile.matches ? composer : postTitulo).focus({ preventScroll: true });
+  return true;
+}
+function fecharCriacaoPublicacao({ navegar = true, restaurarFoco = true } = {}) {
+  if (criarPublicacao.hidden) return;
+  criarPublicacao.hidden = true;
+  formPublicacao.reset();
+  contadorTexto.textContent = "0 / 1500";
+  limparImagemComposer();
+  mostrarErroComposer();
+  atualizarEstadoComposer(false);
+  document.body.classList.remove("composer-keyboard");
+  composerOwner = null;
+  if (navegar && location.hash === "#criar") {
+    if (history.state?.composer) history.back();
+    else history.replaceState(null, "", "#comunidade");
+  }
+  if (restaurarFoco) {
+    const alvo = composerFocus?.isConnected && composerFocus !== document.body && composerFocus.getClientRects().length
+      ? composerFocus : (composerMobile.matches ? mobileCreate : btnPublicacaoPlus);
+    alvo.focus({ preventScroll: true });
+  }
+  composerFocus = null;
+}
+function solicitarFechamentoPublicacao(navegar = true) {
+  if (criarPublicacao.hidden) return true;
+  if (btnPublicar.disabled) return false;
+  const rascunho = postTitulo.value.trim() || postTexto.value.trim() || postImagemInput.files?.length;
+  if (rascunho && !window.confirm("Descartar esta publicação? O texto e a foto serão perdidos.")) return false;
+  fecharCriacaoPublicacao({ navegar, restaurarFoco: navegar });
+  return true;
+}
+window.abrirCriacaoPublicacao = abrirCriacaoPublicacao;
+window.solicitarFechamentoPublicacao = solicitarFechamentoPublicacao;
+btnPublicacaoPlus.addEventListener("click", abrirCriacaoPublicacao);
+btnCancelarPublicacao.addEventListener("click", () => solicitarFechamentoPublicacao());
+criarPublicacao.addEventListener("click", event => {
+  if (event.target === criarPublicacao) solicitarFechamentoPublicacao();
+});
+composerAddImage.addEventListener("click", () => postImagemInput.click());
+postImagemRemover.addEventListener("click", () => { limparImagemComposer(); mostrarErroComposer(); });
+window.addEventListener("resize", atualizarViewportComposer, { passive: true });
+window.visualViewport?.addEventListener("resize", atualizarViewportComposer, { passive: true });
+window.visualViewport?.addEventListener("scroll", atualizarViewportComposer, { passive: true });
+document.addEventListener("keydown", event => {
+  if (criarPublicacao.hidden) return;
+  if (event.key === "Escape") { event.preventDefault(); solicitarFechamentoPublicacao(); return; }
+  if (event.key !== "Tab") return;
+  const seletor = 'button:not([disabled]), input:not([hidden]):not([disabled]), textarea:not([disabled]), a[href]';
+  const elementos = [...composer.querySelectorAll(seletor), ...(composerMobile.matches ? document.querySelectorAll('#mobile-bottom-nav a, #mobile-bottom-nav button') : [])].filter(el => el.getClientRects().length && getComputedStyle(el).visibility !== "hidden");
+  const primeiro = elementos[0], ultimo = elementos.at(-1);
+  if (event.shiftKey && (document.activeElement === primeiro || document.activeElement === composer)) { event.preventDefault(); ultimo?.focus(); }
+  else if (!event.shiftKey && document.activeElement === ultimo) { event.preventDefault(); primeiro?.focus(); }
+});
+window.addEventListener("beforeunload", event => {
+  if (!criarPublicacao.hidden && (postTitulo.value.trim() || postTexto.value.trim() || postImagemInput.files?.length)) {
+    event.preventDefault(); event.returnValue = "";
+  }
 });
 
 // --- Processamento de imagens ---
@@ -1168,7 +1265,26 @@ function configurarPreviewImagem(input, caixa, imagem, remover) {
     caixa.hidden = true;
   });
 }
-configurarPreviewImagem(postImagemInput, postImagemPreview, postImagemPreviewImg, postImagemRemover);
+// Prévia isolada: valida antes de ler e ignora leituras antigas após remover/fechar.
+postImagemInput.addEventListener("change", async () => {
+  const arquivo = postImagemInput.files?.[0];
+  if (!arquivo) { limparImagemComposer(); return; }
+  const versao = ++composerPreviewVersion;
+  mostrarErroComposer();
+  try {
+    if (!["image/jpeg", "image/png", "image/webp"].includes(arquivo.type)) throw new Error("Escolha uma imagem JPG, PNG ou WebP.");
+    if (arquivo.size > LIMITE_ARQUIVO_ORIGINAL) throw new Error("A imagem deve ter no máximo 12 MB.");
+    const dataUrl = await lerArquivoComoDataURL(arquivo);
+    if (versao !== composerPreviewVersion || criarPublicacao.hidden) return;
+    postImagemPreviewImg.src = dataUrl;
+    postImagemPreview.hidden = false;
+    composerAddImage.querySelector("span").textContent = "Trocar foto";
+  } catch (erro) {
+    if (versao !== composerPreviewVersion) return;
+    limparImagemComposer();
+    mostrarErroComposer(erro.message || "Não foi possível abrir a foto.");
+  }
+});
 perfilIrLogin?.addEventListener("click", () => {
   window.showPage?.("comunidade");
   mostrarPainelAuth("login");
@@ -1242,19 +1358,20 @@ formPerfil?.addEventListener("submit", async event => {
 postTexto.addEventListener("input", () => {
   contadorTexto.textContent = `${postTexto.value.length} / 1500`;
 });
-document.getElementById("form-publicacao").addEventListener("submit", async (event) => {
+formPublicacao.addEventListener("submit", async (event) => {
   event.preventDefault();
-  if (!usuarioPodeInteragir()) return;
+  if (btnPublicar.disabled || criarPublicacao.hidden || !usuarioPodeInteragir()) return;
   const usuario = auth.currentUser;
-  const titulo = document.getElementById("post-titulo").value.trim();
+  const titulo = postTitulo.value.trim();
   const texto = postTexto.value.trim();
   const arquivoImagem = postImagemInput?.files?.[0] || null;
   if (!titulo || !texto) {
-    mostrarMensagem("Preencha título e conteúdo.", "erro");
+    mostrarErroComposer("Preencha título e conteúdo.");
     return;
   }
   try {
-    btnPublicar.disabled = true;
+    mostrarErroComposer();
+    for (const campo of [btnPublicar, btnCancelarPublicacao, postTitulo, postTexto, composerAddImage, postImagemRemover, postImagemInput]) campo.disabled = true;
     btnPublicar.textContent = arquivoImagem ? "Preparando imagem…" : "Publicando…";
     const imagem = arquivoImagem ? await comprimirImagem(arquivoImagem) : "";
     btnPublicar.textContent = "Publicando…";
@@ -1266,18 +1383,14 @@ document.getElementById("form-publicacao").addEventListener("submit", async (eve
       imagem,
       criadoEm: serverTimestamp()
     });
-    event.target.reset();
-    contadorTexto.textContent = "0 / 1500";
-    postImagemPreview.hidden = true;
-    postImagemPreviewImg.removeAttribute("src");
     fecharCriacaoPublicacao();
     mostrarMensagem("Publicação enviada! 🌱");
   } catch (erro) {
     console.error("Erro ao publicar:", erro);
     const detalhe = erro?.message && !erro?.code ? erro.message : (erro.code || "erro");
-    mostrarMensagem(`Não foi possível publicar (${detalhe}).`, "erro", 9000);
+    mostrarErroComposer(`Não foi possível publicar (${detalhe}). Tente novamente.`);
   } finally {
-    btnPublicar.disabled = false;
+    for (const campo of [btnPublicar, btnCancelarPublicacao, postTitulo, postTexto, composerAddImage, postImagemRemover, postImagemInput]) campo.disabled = false;
     btnPublicar.textContent = "Publicar";
   }
 });
