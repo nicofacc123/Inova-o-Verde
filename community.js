@@ -524,6 +524,7 @@ function textoDaNotificacao(notificacao) {
   }
   const textos = {
     novo_seguidor: `${nomeAtor} começou a seguir você.`,
+    mencao: `${nomeAtor} mencionou você ${notificacao.respostaId ? "em uma resposta" : notificacao.comentarioId ? "em um comentário" : "em uma publicação"}.`,
     curtida_post: `${nomeAtor} curtiu sua publicação.`,
     comentario_post: `${nomeAtor} comentou na sua publicação.`,
     resposta_comentario: `${nomeAtor} respondeu seu comentário.`,
@@ -536,6 +537,7 @@ function abrirDestinoNotificacao(notificacao) {
   notificacoesPainel.hidden = true;
   notificacoesBotao.setAttribute("aria-expanded", "false");
   if (notificacao.tipo === "novo_seguidor") { window.showPage?.(publicProfileLink(notificacao.atorUid)); return; }
+  if (notificacao.tipo === "mencao" && notificacao.postId) { window.showPage?.(`post-${notificacao.postId}`); abrirPostCompartilhado(); return; }
   if (notificacao.tipo === "aviso_admin" && !notificacao.postId) {
     return;
   }
@@ -1669,14 +1671,14 @@ formPublicacao.addEventListener("submit", async (event) => {
     btnPublicar.textContent = arquivoImagem ? "Preparando imagem…" : "Publicando…";
     const imagem = arquivoImagem ? await comprimirImagem(arquivoImagem) : "";
     btnPublicar.textContent = "Publicando…";
-    await addDoc(collection(db, "posts"), {
+    await criarComMencoes(collection(db, "posts"), {
       uid: usuario.uid,
       autor: obterNomePerfilAtual(),
       titulo,
       texto,
       imagem,
       criadoEm: serverTimestamp()
-    });
+    }, { tipo: "post" });
     fecharCriacaoPublicacao();
     mostrarMensagem("Publicação enviada! 🌱");
   } catch (erro) {
@@ -2208,10 +2210,10 @@ function criarCardPost(post) {
   postMenuWrap.append(postMenuBotao, postMenu);
   cabecalho.appendChild(postMenuWrap);
   const titulo = document.createElement("h4");
-  titulo.textContent = post.titulo || "Sem título";
+  renderMencoes(titulo, post.titulo || "Sem título");
   const texto = document.createElement("div");
   texto.className = "post-texto";
-  texto.textContent = post.texto || "";
+  renderMencoes(texto, post.texto || "");
   const legenda = document.createElement("div");
   legenda.className = "ig-feed-caption";
   legenda.append(titulo, texto);
@@ -2381,6 +2383,8 @@ function criarCardPost(post) {
     botao.setAttribute("aria-label", "Enviar comentário");
     input.setAttribute("aria-label", "Escreva um comentário");
     formulario.append(input, botao);
+    const sugestoes = instalarMencoes(input);
+    areaComentarios.appendChild(sugestoes);
     formulario.addEventListener("submit", async event => {
       event.preventDefault();
       if (botao.disabled || !usuarioPodeInteragir()) return;
@@ -2389,15 +2393,16 @@ function criarCardPost(post) {
       botao.disabled = true;
       try {
         const usuario = auth.currentUser;
-        const comentarioRef = await addDoc(
+        const comentarioRef = await criarComMencoes(
           collection(db, "posts", post.id, "comentarios"),
           {
             uid: usuario.uid,
             autor: obterNomePerfilAtual(),
             texto: comentario,
             criadoEm: serverTimestamp()
-          }
+          }, { tipo: "comentario", postId: post.id }
         );
+        input.value = "";
         await criarNotificacao({
           destinatarioUid: post.uid || "",
           tipo: "comentario_post",
@@ -2408,12 +2413,11 @@ function criarCardPost(post) {
             post.id,
             comentarioRef.id
           )
-        });
-        input.value = "";
+        }).catch(erro => console.warn("Notificação de comentário:", erro));
         await carregarComentarios(post.id, lista);
       } catch (erro) {
         console.error("Erro ao comentar:", erro);
-        mostrarMensagem(`Não foi possível comentar (${erro.code || "erro"}).`, "erro", 8000);
+        mostrarMensagem(erro.code ? `Não foi possível comentar (${erro.code}).` : (erro.message || "Não foi possível comentar."), "erro", 8000);
       } finally { botao.disabled = false; }
     });
     areaComentarios.appendChild(formulario);
@@ -2867,7 +2871,7 @@ async function carregarRespostasDoComentario(
         mencao.textContent = `@${resposta.respondendoA} `;
         texto.appendChild(mencao);
       }
-      texto.appendChild(document.createTextNode(resposta.texto || ""));
+      renderMencoes(texto, resposta.texto || "");
       const acoesResposta = document.createElement("div");
       acoesResposta.className =
         "comentario-acoes-inline resposta-acoes-inline";
@@ -3046,7 +3050,7 @@ async function carregarComentarios(postId, elemento) {
       username.title = formatarData(comentario.criadoEm);
       const corpo = document.createElement("div");
       corpo.className = "comentario-texto";
-      corpo.textContent = comentario.texto || "";
+      renderMencoes(corpo, comentario.texto || "");
       const acoesComentario = document.createElement("div");
       acoesComentario.className = "comentario-acoes-inline";
       const curtidaComentario = criarBotaoCurtirItem();
@@ -3223,7 +3227,7 @@ async function carregarComentarios(postId, elemento) {
       cancelar.className = "btn-cancelar-resposta";
       cancelar.textContent = "Cancelar";
       linhaResposta.append(inputResposta, enviar, cancelar);
-      formResposta.append(alvo, linhaResposta);
+      formResposta.append(alvo, linhaResposta, instalarMencoes(inputResposta));
       let alvoRespostaUid = comentario.uid || "";
       let alvoRespostaHandle = handleComentario || "";
       let alvoRespostaNome = obterNomePorUid(
@@ -3307,10 +3311,11 @@ async function carregarComentarios(postId, elemento) {
         event.preventDefault();
         if (!usuarioPodeInteragir()) return;
         const textoResposta = inputResposta.value.trim();
-        if (!textoResposta) return;
+        if (!textoResposta || enviar.disabled) return;
+        enviar.disabled = true;
         try {
           const usuario = auth.currentUser;
-          const respostaRef = await addDoc(
+          const respostaRef = await criarComMencoes(
             collection(
               db,
               "posts",
@@ -3326,8 +3331,9 @@ async function carregarComentarios(postId, elemento) {
               respondendoUid: alvoRespostaUid,
               respondendoA: alvoEhResposta ? alvoRespostaHandle : "",
               criadoEm: serverTimestamp()
-            }
+            }, { tipo: "resposta", postId, comentarioId: item.id }
           );
+          inputResposta.value = "";
           await criarNotificacao({
             destinatarioUid: alvoRespostaUid,
             tipo: "resposta_comentario",
@@ -3340,8 +3346,7 @@ async function carregarComentarios(postId, elemento) {
               item.id,
               respostaRef.id
             )
-          });
-          inputResposta.value = "";
+          }).catch(erro => console.warn("Notificação de resposta:", erro));
           formResposta.hidden = true;
           await carregarRespostasVisiveis();
           atualizarContagemComentariosPost(postId);
@@ -3349,11 +3354,11 @@ async function carregarComentarios(postId, elemento) {
         } catch (erro) {
           console.error("Erro ao responder comentário:", erro);
           mostrarMensagem(
-            `Não foi possível responder (${erro.code || "erro"}).`,
+            erro.code ? `Não foi possível responder (${erro.code}).` : (erro.message || "Não foi possível responder."),
             "erro",
             8000
           );
-        }
+        } finally { enviar.disabled = false; }
       });
       bloco.append(caixa, formResposta, verRespostas, listaRespostas);
       elemento.appendChild(bloco);
@@ -4891,3 +4896,143 @@ const igAccountDetails = document.getElementById("ig-account-details");
 function igSetAccount(open) { igAccountDetails.hidden = !open; igAccountToggle.setAttribute("aria-expanded", String(open)); }
 igAccountToggle.addEventListener("click", () => igSetAccount(igAccountDetails.hidden));
 document.addEventListener("site:pagechange", e => { if (e.detail.page !== "perfil") igSetAccount(false); });
+
+
+// Menções: reutiliza perfis públicos já carregados; nenhuma busca por tecla no Firestore.
+function tokensMencao(texto) {
+  const re = /(^|[^a-z0-9._@-])@([a-z0-9._-]{3,24})(?![a-z0-9._@-])/gi;
+  return Array.from(String(texto || "").matchAll(re), m => ({
+    inicio: m.index + m[1].length, fim: m.index + m[0].length,
+    handle: m[2].toLowerCase(), literal: "@" + m[2]
+  }));
+}
+function perfisPorHandle() {
+  const mapa = new Map();
+  for (const [uid, perfil] of perfisUsuarios) {
+    const handle = normalizarUsername(perfil.username);
+    if (usernameValido(handle)) mapa.set(handle, {uid, handle, nome: perfil.nome || handle});
+  }
+  return mapa;
+}
+function renderMencoes(elemento, texto) {
+  texto = String(texto || "");
+  const mapa = perfisPorHandle();
+  let inicio = 0;
+  for (const token of tokensMencao(texto)) {
+    const perfil = mapa.get(token.handle);
+    if (!perfil) continue;
+    elemento.append(document.createTextNode(texto.slice(inicio, token.inicio)));
+    const link = document.createElement("a");
+    link.className = "iv-mention-link";
+    link.href = "#" + publicProfileLink(perfil.uid);
+    link.textContent = token.literal;
+    publicProfileTrigger(link, perfil.uid);
+    link.setAttribute("aria-label", `Abrir perfil de @${perfil.handle}`);
+    elemento.append(link);
+    inicio = token.fim;
+  }
+  elemento.append(document.createTextNode(texto.slice(inicio)));
+}
+function alvoMencao(input) {
+  if (input.selectionStart !== input.selectionEnd) return null;
+  const pos = input.selectionStart;
+  const antes = input.value.slice(0,pos);
+  const match = /(^|[^a-z0-9._@-])@([a-z0-9._-]{0,24})$/i.exec(antes);
+  if (!match) return null;
+  const resto = /^[a-z0-9._-]*/i.exec(input.value.slice(pos))[0];
+  return {inicio: pos - match[2].length - 1, fim: pos + resto.length, busca: match[2].toLowerCase()};
+}
+let mencaoListaId = 0;
+function instalarMencoes(input) {
+  const lista = document.createElement("div");
+  lista.className = "iv-mention-list";
+  lista.id = `iv-mention-list-${++mencaoListaId}`;
+  lista.setAttribute("role", "listbox");
+  lista.setAttribute("aria-label", "Sugestões de usuários");
+  lista.hidden = true;
+  input.setAttribute("aria-autocomplete", "list");
+  input.setAttribute("aria-controls", lista.id);
+  let opcoes = [], ativo = 0;
+  function fechar() {
+    lista.hidden = true; lista.replaceChildren(); opcoes = [];
+    input.removeAttribute("aria-activedescendant");
+    input.setAttribute("aria-expanded", "false");
+  }
+  function selecionar(i) {
+    const alvo = alvoMencao(input), perfil = opcoes[i];
+    if (!alvo || !perfil) return fechar();
+    const sufixo = input.value.slice(alvo.fim);
+    const insercao = `@${perfil.handle}${/^\s/.test(sufixo) ? "" : " "}`;
+    if (input.maxLength >= 0 && input.value.length - (alvo.fim-alvo.inicio) + insercao.length > input.maxLength) return fechar();
+    input.focus(); input.setRangeText(insercao, alvo.inicio, alvo.fim, "end");
+    fechar(); input.dispatchEvent(new Event("input", {bubbles:true}));
+    fechar();
+  }
+  function destacar() {
+    Array.from(lista.children).forEach((el,i)=>el.setAttribute("aria-selected",String(i===ativo)));
+    if (lista.children[ativo]) input.setAttribute("aria-activedescendant",lista.children[ativo].id);
+  }
+  function atualizar() {
+    const alvo = alvoMencao(input);
+    if (!alvo || !auth.currentUser || input.disabled) return fechar();
+    const busca = alvo.busca;
+    opcoes = Array.from(perfisPorHandle().values()).filter(p=>p.handle.startsWith(busca))
+      .sort((a,b)=>a.handle.localeCompare(b.handle)).slice(0,6);
+    if (!opcoes.length) return fechar();
+    lista.replaceChildren(); ativo=0;
+    opcoes.forEach((p,i)=>{
+      const item = document.createElement("button"); item.type="button"; item.tabIndex=-1;
+      item.className="iv-mention-option"; item.id=`${lista.id}-${i}`; item.setAttribute("role","option");
+      const avatar = document.createElement("span"); avatar.className="iv-mention-avatar"; aplicarAvatar(avatar,p.uid,p.nome);
+      const info = document.createElement("span"); info.className="iv-mention-info";
+      const nome = document.createElement("strong"); nome.textContent=p.nome;
+      const handle = document.createElement("small"); handle.textContent=`@${p.handle}`;
+      info.append(nome,handle); item.append(avatar,info);
+      item.addEventListener("pointerdown", e=>e.preventDefault());
+      item.addEventListener("click",()=>selecionar(i));
+      lista.append(item);
+    });
+    lista.hidden=false; input.setAttribute("aria-expanded","true"); destacar();
+  }
+  input.addEventListener("input", atualizar);
+  input.addEventListener("click", atualizar);
+  input.addEventListener("blur", fechar);
+  input.addEventListener("keydown", e=>{
+    if (lista.hidden) return;
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); fechar(); }
+    else if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); ativo=(ativo+(e.key === "ArrowDown"?1:-1)+opcoes.length)%opcoes.length; destacar(); lista.children[ativo]?.scrollIntoView({block:"nearest"}); }
+    else if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); selecionar(ativo); }
+  });
+  input.form?.addEventListener("submit", fechar);
+  return lista;
+}
+postTitulo.after(instalarMencoes(postTitulo));
+postTexto.after(instalarMencoes(postTexto));
+
+// A notificação só é criada junto com o conteúdo original. Limite de 5 destinatários
+// por envio para manter o lote dentro do orçamento de leituras das regras.
+async function criarComMencoes(referencia, dados, contexto) {
+  const mapa = perfisPorHandle();
+  const destinatarios = new Set();
+  for (const texto of [dados.titulo, dados.texto]) {
+    for (const token of tokensMencao(texto)) {
+      const perfil = mapa.get(token.handle);
+      if (perfil && perfil.uid !== dados.uid) destinatarios.add(perfil.uid);
+    }
+  }
+  if (!destinatarios.size) return addDoc(referencia,dados);
+  if (destinatarios.size > 5) throw new Error("Mencione no máximo 5 pessoas por envio.");
+  const ref = doc(referencia);
+  const postId = contexto.tipo === "post" ? ref.id : contexto.postId;
+  const comentarioId = contexto.tipo === "comentario" ? ref.id : contexto.comentarioId || "";
+  const respostaId = contexto.tipo === "resposta" ? ref.id : "";
+  const id = idNotificacao("mencao",postId,comentarioId,respostaId,dados.uid);
+  const batch = writeBatch(db); batch.set(ref,dados);
+  for (const destinatarioUid of destinatarios) {
+    batch.set(doc(db,"notificacoes",destinatarioUid,"itens",id),{
+      destinatarioUid, atorUid:dados.uid, tipo:"mencao", postId, comentarioId, respostaId,
+      lida:false, criadoEm:serverTimestamp()
+    });
+  }
+  await batch.commit(); return ref;
+}

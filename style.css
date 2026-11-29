@@ -5448,3 +5448,20 @@ button.ig-count{cursor:pointer}button.ig-count:disabled{cursor:default}button.ig
 @media(max-width:540px){
  #comunidade #feed-comunidade { width:auto; max-width:none; margin-inline:-12px; }
 }
+
+
+/* Menções: lista compacta e integrada aos formulários, sem alterar o feed. */
+.iv-mention-link { color:var(--theme-accent,var(--green-700)); font-weight:650; text-decoration:none; overflow-wrap:anywhere; }
+.iv-mention-link:hover,.iv-mention-link:focus-visible { text-decoration:underline; }
+.iv-mention-list[hidden] { display:none !important; }
+.iv-mention-list { background:var(--theme-surface,var(--surface)); border:1px solid var(--theme-border,var(--line)); border-radius:12px; padding:4px; max-height:180px; overflow-y:auto; flex:0 0 auto; min-width:0; }
+.composer-fields .iv-mention-list { margin:0 8px 6px; }
+.dialog-comentarios > .iv-mention-list { margin:0 12px 4px; max-height:140px; }
+.form-resposta-comentario .iv-mention-list { margin:6px 0; }
+.iv-mention-list .iv-mention-option { display:flex !important; align-items:center; gap:10px; width:100%; min-width:0; height:auto; min-height:44px; padding:5px 8px !important; margin:0 !important; border:0 !important; border-radius:8px !important; background:transparent !important; color:var(--theme-text,var(--ink)) !important; text-align:left; font:inherit; cursor:pointer; box-shadow:none !important; transform:none !important; }
+.iv-mention-list .iv-mention-option:hover,.iv-mention-list .iv-mention-option[aria-selected="true"] { background:var(--theme-subtle,var(--green-50)) !important; }
+.iv-mention-avatar { width:32px; height:32px; flex:0 0 32px; display:grid; place-items:center; border-radius:50%; overflow:hidden; background:var(--green-100); color:var(--green-800); font-weight:700; }
+.iv-mention-avatar img { width:100%; height:100%; object-fit:cover; }
+.iv-mention-info { display:grid; gap:2px; min-width:0; }
+.iv-mention-info strong,.iv-mention-info small { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:13px; }
+.iv-mention-info small { color:var(--theme-text,var(--muted)); font-size:12px; opacity:.85; }
