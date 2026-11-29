@@ -16,11 +16,13 @@
     })();
   </script>
   <title>Inovação Verde</title>
+  <link rel="icon" type="image/png" href="imagens/inova.png">
+  <link rel="apple-touch-icon" href="imagens/inova.png">
 
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Montserrat:wght@700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=3e3b7ff68050">
+  <link rel="stylesheet" href="style.css?v=422c6e18188a">
 </head>
 <body>
 
@@ -987,44 +989,48 @@
 
           <div id="painel-cadastro" role="tabpanel" aria-labelledby="tab-cadastro">
             <span class="auth-kicker">FAÇA PARTE</span>
-            <h3>Criar conta</h3>
-            <p>Crie sua conta para publicar, comentar e avaliar ideias da comunidade.</p>
-
-            <form id="form-cadastro">
-              <label for="cadastro-perfil-nome">Nome do perfil</label>
-              <input
-                type="text"
-                id="cadastro-perfil-nome"
-                placeholder="Insira seu nome"
-                maxlength="40"
-                autocomplete="name"
-                required
-              >
-
-              <label for="cadastro-nome">Nome de usuário</label>
-              <div class="username-input-wrap">
-                <span aria-hidden="true">@</span>
-                <input
-                  type="text"
-                  id="cadastro-nome"
-                  placeholder="Insira o nome de usuário"
-                  minlength="3"
-                  maxlength="24"
-                  autocomplete="username"
-                  pattern="[a-z0-9._\-]{3,24}"
-                  required
-                >
+            <div class="cadastro-progresso" aria-label="Etapas do cadastro">
+              <div class="cadastro-progresso-topo">
+                <span id="cadastro-etapa-contador" role="status" aria-live="polite">Etapa 1 de 3</span>
+                <span id="cadastro-etapa-rotulo">Seu perfil</span>
               </div>
-              <small class="auth-campo-ajuda">O @nome de usuário é único e deve ser em letras minúsculas.</small>
-
-              <label for="cadastro-email">E-mail</label>
-              <input type="email" id="cadastro-email" placeholder="Insira seu e-mail" autocomplete="email" required>
-
-              <label for="cadastro-senha">Senha</label>
-              <input type="password" id="cadastro-senha" placeholder="Insira sua senha" minlength="6" autocomplete="new-password" required>
-
-              <button type="submit" class="btn-comunidade">Criar conta</button>
+              <ol class="cadastro-trilha" aria-label="Progresso do cadastro">
+                <li aria-current="step" class="atual"><span class="sr-only">Seu perfil</span></li>
+                <li><span class="sr-only">Nome de usuário</span></li>
+                <li><span class="sr-only">Dados de acesso</span></li>
+              </ol>
+            </div>
+            <form id="form-cadastro" novalidate>
+              <section class="cadastro-etapa" data-cadastro-etapa="1" aria-labelledby="cadastro-titulo-1">
+                <h3 id="cadastro-titulo-1">Como podemos te chamar?</h3>
+                <p>Escolha o nome que aparecerá nas suas publicações.</p>
+                <label for="cadastro-perfil-nome">Nome do perfil</label>
+                <input type="text" id="cadastro-perfil-nome" placeholder="Seu nome" maxlength="40" autocomplete="name" required>
+              </section>
+              <section class="cadastro-etapa" data-cadastro-etapa="2" aria-labelledby="cadastro-titulo-2" hidden>
+                <h3 id="cadastro-titulo-2">Escolha seu @usuário</h3>
+                <p>É assim que outras pessoas poderão identificar você na comunidade.</p>
+                <label for="cadastro-nome">Nome de usuário</label>
+                <div class="username-input-wrap">
+                  <span aria-hidden="true">@</span>
+                  <input type="text" id="cadastro-nome" placeholder="seuusuario" minlength="3" maxlength="24" autocomplete="username" autocapitalize="none" spellcheck="false" pattern="[a-z0-9._\-]{3,24}" required aria-describedby="cadastro-usuario-ajuda">
+                </div>
+                <small id="cadastro-usuario-ajuda" class="auth-campo-ajuda">De 3 a 24 caracteres: letras minúsculas, números, ponto, _ ou -.</small>
+              </section>
+              <section class="cadastro-etapa" data-cadastro-etapa="3" aria-labelledby="cadastro-titulo-3" hidden>
+                <h3 id="cadastro-titulo-3">Crie seu acesso</h3>
+                <p>Use seu e-mail e uma senha para entrar na sua conta.</p>
+                <label for="cadastro-email">E-mail</label>
+                <input type="email" id="cadastro-email" placeholder="Seu e-mail" autocomplete="email" required>
+                <label for="cadastro-senha">Senha</label>
+                <input type="password" id="cadastro-senha" placeholder="Crie uma senha" minlength="6" autocomplete="new-password" required aria-describedby="cadastro-senha-ajuda">
+                <small id="cadastro-senha-ajuda" class="auth-campo-ajuda">Use pelo menos 6 caracteres.</small>
+              </section>
               <p id="cadastro-erro" class="auth-form-erro" role="alert" aria-live="polite"></p>
+              <div class="cadastro-acoes">
+                <button type="button" id="cadastro-voltar" class="cadastro-voltar" hidden>Voltar</button>
+                <button type="submit" id="cadastro-avancar" class="btn-comunidade">Continuar <span aria-hidden="true">→</span></button>
+              </div>
             </form>
 
             <p class="auth-switch">Já possui uma conta? <button type="button" class="auth-link" id="ir-login">Faça login</button></p>
@@ -1078,6 +1084,6 @@
   </dialog>
 
   <script src="script.js?v=fa354d3cd6f7"></script>
-  <script type="module" src="community.js?v=43f5ae407af6"></script>
+  <script type="module" src="community.js?v=be5700ba0a2f"></script>
 </body>
 </html>

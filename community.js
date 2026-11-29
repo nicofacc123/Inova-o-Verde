@@ -790,6 +790,47 @@ let authResolvido = false;
 let authEmEnvio = false;
 let authAutoExibido = false;
 
+// Cadastro guiado. A conta só é criada após a última etapa.
+const formCadastro = document.getElementById("form-cadastro");
+const cadastroEtapas = Array.from(formCadastro.querySelectorAll("[data-cadastro-etapa]"));
+const cadastroTrilha = Array.from(document.querySelectorAll(".cadastro-trilha li"));
+const cadastroVoltar = document.getElementById("cadastro-voltar");
+const cadastroAvancar = document.getElementById("cadastro-avancar");
+const cadastroNomePerfil = document.getElementById("cadastro-perfil-nome");
+const cadastroEmail = document.getElementById("cadastro-email");
+const cadastroSenha = document.getElementById("cadastro-senha");
+const cadastroRotulos = ["Seu perfil", "Nome de usuário", "Dados de acesso"];
+let cadastroEtapa = 1;
+
+function mostrarEtapaCadastro(etapa, focar = true) {
+  cadastroEtapa = Math.max(1, Math.min(cadastroEtapas.length, etapa));
+  cadastroEtapas.forEach((painel, i) => { painel.hidden = i + 1 !== cadastroEtapa; });
+  cadastroTrilha.forEach((item, i) => {
+    item.classList.toggle("atual", i + 1 === cadastroEtapa);
+    item.classList.toggle("concluida", i + 1 < cadastroEtapa);
+    if (i + 1 === cadastroEtapa) item.setAttribute("aria-current", "step");
+    else item.removeAttribute("aria-current");
+  });
+  document.getElementById("cadastro-etapa-contador").textContent = `Etapa ${cadastroEtapa} de ${cadastroEtapas.length}`;
+  document.getElementById("cadastro-etapa-rotulo").textContent = cadastroRotulos[cadastroEtapa - 1];
+  cadastroVoltar.hidden = cadastroEtapa === 1;
+  cadastroAvancar.textContent = cadastroEtapa === cadastroEtapas.length ? "Criar conta" : "Continuar →";
+  cadastroErro.textContent = "";
+  if (focar && areaAuth.open && !painelCadastro.hidden) {
+    cadastroEtapas[cadastroEtapa - 1].querySelector("input")?.focus({ preventScroll: true });
+    areaAuth.scrollTop = 0;
+  }
+}
+function erroEtapaCadastro(etapa, mensagem, campo) {
+  mostrarEtapaCadastro(etapa, false);
+  cadastroErro.textContent = mensagem;
+  if (areaAuth.open && !painelCadastro.hidden) campo?.focus({ preventScroll: true });
+}
+cadastroVoltar.addEventListener("click", () => {
+  if (!authEmEnvio) mostrarEtapaCadastro(cadastroEtapa - 1);
+});
+formCadastro.addEventListener("input", () => { cadastroErro.textContent = ""; });
+
 function abrirJanelaAuth(modo = "cadastro", aviso = "") {
   if (auth.currentUser || authEmEnvio) return;
   authAutoExibido = true;
@@ -828,7 +869,8 @@ areaAuth.addEventListener("close", () => {
     document.body.classList.remove("auth-dialog-aberto");
     // Não conserva senhas após fechar a janela.
     document.getElementById("login-senha").value = "";
-    document.getElementById("cadastro-senha").value = "";
+    cadastroSenha.value = "";
+    mostrarEtapaCadastro(1, false);
   }
 });
 let authCliqueFora = false;
@@ -859,32 +901,63 @@ tabLogin.addEventListener("click", () => mostrarPainelAuth("login"));
 document.getElementById("ir-login").addEventListener("click", () => mostrarPainelAuth("login"));
 document.getElementById("ir-cadastro").addEventListener("click", () => mostrarPainelAuth("cadastro"));
 
-document.getElementById("form-cadastro").addEventListener("submit", async (event) => {
+formCadastro.addEventListener("submit", async (event) => {
   event.preventDefault();
   if (authEmEnvio) return;
   if (cadastroErro) cadastroErro.textContent = "";
-  const nomePerfil = document.getElementById("cadastro-perfil-nome").value.trim();
-  const username = document.getElementById("cadastro-nome").value.trim();
+  const nomePerfil = cadastroNomePerfil.value.trim();
+  const username = cadastroUsuarioInput.value.trim();
   const usernameKey = normalizarUsername(username);
-  const email = document.getElementById("cadastro-email").value.trim();
-  const senha = document.getElementById("cadastro-senha").value;
+  const email = cadastroEmail.value.trim();
+  const senha = cadastroSenha.value;
   if (!nomePerfil || nomePerfil.length > 40) {
-    cadastroErro.textContent = "Digite um nome de perfil com até 40 caracteres.";
+    erroEtapaCadastro(1, "Digite um nome de perfil com até 40 caracteres.", cadastroNomePerfil);
+    return;
+  }
+  if (cadastroEtapa === 1) {
+    mostrarEtapaCadastro(2);
     return;
   }
   if (!usernameValido(username)) {
-    cadastroErro.textContent = "Use de 3 a 24 caracteres, somente letras minúsculas, números, ponto, _ ou -.";
+    erroEtapaCadastro(2, "Use de 3 a 24 caracteres, somente letras minúsculas, números, ponto, _ ou -.", cadastroUsuarioInput);
     return;
   }
   if (usernameReservadoParaAdmin(usernameKey)) {
-    cadastroErro.textContent = "Esse nome de usuário está reservado.";
+    erroEtapaCadastro(2, "Esse nome de usuário está reservado.", cadastroUsuarioInput);
+    return;
+  }
+  if (cadastroEtapa === 2) {
+    definirEnvioAuth(true);
+    cadastroAvancar.textContent = "Verificando…";
+    try {
+      const existente = await getDoc(doc(db, "usernames", usernameKey));
+      if (existente.exists()) {
+        erroEtapaCadastro(2, "Esse nome de usuário já está em uso.", cadastroUsuarioInput);
+        return;
+      }
+      mostrarEtapaCadastro(3);
+    } catch (erro) {
+      console.error("Erro ao verificar nome de usuário:", erro);
+      erroEtapaCadastro(2, "Não foi possível verificar o nome de usuário. Tente novamente.", cadastroUsuarioInput);
+    } finally {
+      definirEnvioAuth(false);
+      cadastroAvancar.textContent = cadastroEtapa === 3 ? "Criar conta" : "Continuar →";
+    }
+    return;
+  }
+  if (!email || !cadastroEmail.validity.valid) {
+    erroEtapaCadastro(3, "Digite um e-mail válido.", cadastroEmail);
+    return;
+  }
+  if (senha.length < 6) {
+    erroEtapaCadastro(3, "Crie uma senha com pelo menos 6 caracteres.", cadastroSenha);
     return;
   }
   definirEnvioAuth(true);
   try {
     const usernameExistente = await getDoc(doc(db, "usernames", usernameKey));
     if (usernameExistente.exists()) {
-      cadastroErro.textContent = "Esse nome de usuário já está em uso.";
+      erroEtapaCadastro(2, "Esse nome de usuário já está em uso.", cadastroUsuarioInput);
       return;
     }
     const credencial = await createUserWithEmailAndPassword(auth, email, senha);
@@ -897,12 +970,13 @@ document.getElementById("form-cadastro").addEventListener("submit", async (event
     await carregarPerfilAtual(credencial.user);
     atualizarInterfaceUsuario(credencial.user);
     event.target.reset();
+    mostrarEtapaCadastro(1, false);
     cadastroErro.textContent = "";
     mostrarMensagem("Conta criada com sucesso! 🌱");
   } catch (erro) {
     console.error("Erro no cadastro:", erro);
-    if (erro?.codigoPerfil === "username-em-uso") return cadastroErro.textContent = "Esse nome de usuário já está em uso.";
-    if (erro?.codigoPerfil === "username-reservado") return cadastroErro.textContent = "Esse nome de usuário está reservado.";
+    if (erro?.codigoPerfil === "username-em-uso") return erroEtapaCadastro(2, "Esse nome de usuário já está em uso.", cadastroUsuarioInput);
+    if (erro?.codigoPerfil === "username-reservado") return erroEtapaCadastro(2, "Esse nome de usuário está reservado.", cadastroUsuarioInput);
     const mensagens = {
       "auth/email-already-in-use": "Este e-mail já possui uma conta. Faça login.",
       "auth/invalid-email": "Digite um e-mail válido.",

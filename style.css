@@ -5130,3 +5130,28 @@ body.auth-dialog-aberto { overflow: hidden !important; }
   .auth-dialog .auth-card h3 + p { margin-bottom: 10px; }
   .auth-dialog .auth-switch { font-size: 12px; }
 }
+
+
+/* Cadastro em etapas: progresso, campos e navegação dentro da janela de acesso. */
+.cadastro-progresso { display: grid; gap: 9px; margin-bottom: 22px; }
+.cadastro-progresso-topo { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; font-weight: 650; color: var(--muted); }
+#cadastro-etapa-contador { color: var(--theme-accent, var(--green-700)); }
+.cadastro-trilha { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; padding: 0; margin: 0; list-style: none; }
+.cadastro-trilha li { height: 5px; border-radius: 99px; background: var(--line); }
+.cadastro-trilha li.atual, .cadastro-trilha li.concluida { background: var(--green-600); }
+.cadastro-trilha .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.auth-dialog .cadastro-etapa { display: grid; gap: 9px; min-width: 0; }
+.auth-dialog .cadastro-etapa[hidden], .cadastro-voltar[hidden] { display: none !important; }
+.auth-dialog .cadastro-etapa h3 { font-size: clamp(21px, 5.4vw, 25px); letter-spacing: -.025em; line-height: 1.2; margin: 0; }
+.auth-dialog .cadastro-etapa h3 + p { margin: 0 0 6px; color: var(--muted); }
+.auth-dialog .cadastro-etapa label { margin-top: 3px; }
+.auth-dialog .cadastro-etapa .auth-campo-ajuda { margin: 0; }
+.cadastro-acoes { display: flex; gap: 10px; margin-top: 14px; }
+.auth-dialog .cadastro-acoes .btn-comunidade { flex: 1; margin: 0; min-height: 48px; }
+.cadastro-voltar { min-height: 48px; padding: 10px 16px; border: 1px solid var(--line); border-radius: 11px; color: var(--theme-accent, var(--green-800)); background: var(--surface); font: 650 14px/1.3 Inter, sans-serif; cursor: pointer; }
+.cadastro-voltar:hover { background: var(--theme-subtle, var(--green-50)); }
+.cadastro-acoes button:focus-visible { outline: 2px solid var(--green-600); outline-offset: 2px; }
+@media (max-width: 860px) {
+  .cadastro-progresso { margin-bottom: 17px; }
+  .cadastro-acoes { margin-top: 10px; }
+}
