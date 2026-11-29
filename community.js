@@ -1854,16 +1854,85 @@ function lerSalvos() {
 let soSalvos = false;
 let temaFeed = "";
 let buscaFeed = "";
+let hashtagFeed = "";
+let hashtagIndexSource = null, hashtagIndex = new Map(), hashtagsByPost = new Map();
 const campoBuscaFeed = document.getElementById("feed-busca");
 function limparBuscaFeed() {
+  sairHashtag();
   buscaFeed = "";
   if (campoBuscaFeed) campoBuscaFeed.value = "";
 }
 const normalizarBuscaFeed = texto => String(texto || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+// Hashtags ficam no texto original, sem novas leituras ou gravações no Firestore.
+const normalizarHashtag = texto => String(texto || "").normalize("NFC").toLocaleLowerCase("pt-BR");
+function tokensHashtag(texto) {
+  const re = /(?<![\p{L}\p{N}\p{M}_#@])#([\p{L}\p{N}_][\p{L}\p{N}\p{M}_]{0,49})(?![\p{L}\p{N}\p{M}_])/gu;
+  return Array.from(String(texto || "").matchAll(re), m => ({inicio:m.index, fim:m.index+m[0].length, literal:m[0], tag:normalizarHashtag(m[1])}));
+}
+function indexarHashtags() {
+  if (hashtagIndexSource === postsSalvos) return hashtagIndex;
+  hashtagIndexSource = postsSalvos; hashtagIndex = new Map(); hashtagsByPost = new Map();
+  for (const post of postsSalvos) {
+    const tags = new Map(tokensHashtag(`${post.titulo || ""}\n${post.texto || ""}`).map(t=>[t.tag,t.literal]));
+    hashtagsByPost.set(post.id,new Set(tags.keys()));
+    for (const [tag,literal] of tags) {
+      const info = hashtagIndex.get(tag) || {tag,literal,count:0};
+      info.count++; hashtagIndex.set(tag,info);
+    }
+  }
+  return hashtagIndex;
+}
+function hashtagsOrdenadas() {
+  return [...indexarHashtags().values()].sort((a,b)=>b.count-a.count || a.tag.localeCompare(b.tag,"pt-BR"));
+}
+function hashtagDaRota() {
+  if (!location.hash.startsWith("#hashtag/")) return "";
+  try { const tag=decodeURIComponent(location.hash.slice(9)); return /^[\p{L}\p{N}_][\p{L}\p{N}\p{M}_]{0,49}$/u.test(tag) ? normalizarHashtag(tag) : ""; }
+  catch { return ""; }
+}
+function sairHashtag() {
+  hashtagFeed = "";
+  if (location.hash.startsWith("#hashtag/")) history.replaceState(null,"","#comunidade");
+}
+function abrirHashtag(tag) {
+  fecharComentariosAtivos();
+  window.showPage?.(`hashtag/${encodeURIComponent(tag)}`);
+}
+function atualizarAreaHashtags(visiveis) {
+  const area=document.getElementById("iv-hashtag-page"), lista=document.getElementById("iv-hashtag-trends-list");
+  area.hidden = !hashtagFeed;
+  if (hashtagFeed) {
+    document.getElementById("iv-hashtag-title").textContent=indexarHashtags().get(hashtagFeed)?.literal || `#${hashtagFeed}`;
+    document.getElementById("iv-hashtag-count").textContent=postsCarregados ? `${visiveis} ${visiveis===1?"publicação":"publicações"}` : "Carregando publicações…";
+  }
+  const tags=hashtagsOrdenadas().slice(0,8);
+  const assinatura=JSON.stringify([hashtagFeed,postsCarregados,tags]);
+  if(lista.dataset.signature===assinatura)return;
+  lista.dataset.signature=assinatura; lista.replaceChildren();
+  if(!tags.length){const empty=document.createElement("p");empty.textContent=postsCarregados?"Ainda não há hashtags nas publicações.":"Carregando assuntos…";lista.append(empty);return;}
+  for(const info of tags){
+    const a=document.createElement("a");a.href=`#hashtag/${encodeURIComponent(info.tag)}`;a.className="iv-hashtag-chip";
+    a.textContent=info.literal; const count=document.createElement("small");count.textContent=String(info.count);a.append(count);
+    a.setAttribute("aria-label",`${info.literal}: ${info.count} publicações`);
+    if(info.tag===hashtagFeed)a.setAttribute("aria-current","page");
+    a.addEventListener("click",event=>{if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;event.preventDefault();abrirHashtag(info.tag);});lista.append(a);
+  }
+}
+function sincronizarRotaHashtag() {
+  const tag=hashtagDaRota();
+  if(tag!==hashtagFeed){
+    hashtagFeed=tag;soSalvos=false;temaFeed="";buscaFeed="";campoBuscaFeed.value="";
+    if(tag){ordenacaoAtual="recentes";document.querySelectorAll(".filtro-post").forEach(b=>{const ativo=b.dataset.order==="recentes";b.classList.toggle("ativo",ativo);b.setAttribute("aria-pressed",String(ativo));});reordenarCards();}
+  }
+  atualizarFiltrosFeed();
+}
 function atualizarFiltrosFeed() {
   const salvos = lerSalvos();
   let visiveis = 0;
-  const termos = normalizarBuscaFeed(buscaFeed).replace(/@/g, "").split(/\s+/).filter(Boolean);
+  indexarHashtags();
+  const termos = buscaFeed.split(/\s+/).filter(Boolean);
+  const termosTags=termos.filter(t=>t.startsWith("#")&&t.length>1).map(t=>normalizarHashtag(t.slice(1)));
+  const termosTexto=termos.filter(t=>!t.startsWith("#")).map(t=>normalizarBuscaFeed(t).replace(/@/g,""));
   for (const post of postsSalvos) {
     const card = cardsPorPost.get(post.id)?.card;
     if (!card) continue;
@@ -1873,28 +1942,31 @@ function atualizarFiltrosFeed() {
     botao?.setAttribute("aria-label", salvo ? "Remover dos salvos" : "Salvar publicação neste dispositivo");
     const textoPost = normalizarBuscaFeed(`${post.titulo || ""} ${post.texto || ""}`);
     const autorPost = normalizarBuscaFeed(`${obterNomePorUid(post.uid, post.autor || "")} ${obterUsernamePorUid(post.uid, "")}`);
-    const correspondeBusca = termos.every(termo => `${textoPost} ${autorPost}`.includes(termo));
-    card.hidden = Boolean((ordenacaoAtual === "seguindo" && (!followOwnReady || followOwner !== auth.currentUser?.uid || !followOwn.has(post.uid))) || (soSalvos && !salvo) || (temaFeed && !textoPost.includes(normalizarBuscaFeed(temaFeed))) || !correspondeBusca);
+    const tags=hashtagsByPost.get(post.id)||new Set();
+    const correspondeBusca = termosTexto.every(termo => `${textoPost} ${autorPost}`.includes(termo)) && termosTags.every(termo=>[...tags].some(tag=>normalizarBuscaFeed(tag).startsWith(normalizarBuscaFeed(termo))));
+    card.hidden = Boolean((ordenacaoAtual === "seguindo" && (!followOwnReady || followOwner !== auth.currentUser?.uid || !followOwn.has(post.uid))) || (soSalvos && !salvo) || (temaFeed && !textoPost.includes(normalizarBuscaFeed(temaFeed))) || (hashtagFeed && !tags.has(hashtagFeed)) || !correspondeBusca);
     if (!card.hidden) visiveis++;
   }
   const estado = document.getElementById("feed-filtro-vazio");
   if (estado) {
-    estado.hidden = !postsCarregados || !!visiveis || (ordenacaoAtual !== "seguindo" && (!postsSalvos.length || (!soSalvos && !temaFeed && !buscaFeed)));
-    estado.textContent = ordenacaoAtual === "seguindo" && !followOwnReady ? (followOwnError ? "Não foi possível carregar quem você segue. Confira as permissões e tente novamente." : "Carregando quem você segue…") : buscaFeed ? "Nenhuma publicação corresponde à sua busca." : ordenacaoAtual === "seguindo" ? "Ainda não há publicações de pessoas que você segue." : "Nenhuma publicação neste filtro.";
+    estado.hidden = !postsCarregados || !!visiveis || (ordenacaoAtual !== "seguindo" && (!postsSalvos.length || (!soSalvos && !temaFeed && !buscaFeed && !hashtagFeed)));
+    estado.textContent = ordenacaoAtual === "seguindo" && !followOwnReady ? (followOwnError ? "Não foi possível carregar quem você segue. Confira as permissões e tente novamente." : "Carregando quem você segue…") : hashtagFeed ? "Ainda não há publicações com esta hashtag." : buscaFeed ? "Nenhuma publicação corresponde à sua busca." : ordenacaoAtual === "seguindo" ? "Ainda não há publicações de pessoas que você segue." : "Nenhuma publicação neste filtro.";
   }
   const statusBusca = document.getElementById("feed-busca-status");
   if (statusBusca) statusBusca.textContent = buscaFeed && postsCarregados ? `${visiveis} ${visiveis === 1 ? "publicação encontrada" : "publicações encontradas"}` : "";
   document.getElementById("feed-salvos")?.setAttribute("aria-pressed", String(soSalvos));
-  document.getElementById("feed-todos")?.setAttribute("aria-pressed", String(!soSalvos && !temaFeed));
+  document.getElementById("feed-todos")?.setAttribute("aria-pressed", String(!soSalvos && !temaFeed && !hashtagFeed));
   document.querySelectorAll("[data-tema-feed]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.temaFeed === temaFeed)));
+  atualizarAreaHashtags(visiveis);
   document.querySelectorAll("[data-tema-contagem]").forEach(el => {
     el.textContent = String(postsSalvos.filter(post => normalizarBuscaFeed(`${post.titulo} ${post.texto}`).includes(normalizarBuscaFeed(el.dataset.temaContagem))).length);
   });
 }
-document.getElementById("feed-salvos")?.addEventListener("click", () => { soSalvos = !soSalvos; temaFeed = ""; atualizarFiltrosFeed(); });
+document.getElementById("feed-salvos")?.addEventListener("click", () => { sairHashtag(); soSalvos = !soSalvos; temaFeed = ""; atualizarFiltrosFeed(); });
 document.getElementById("feed-todos")?.addEventListener("click", () => { soSalvos = false; temaFeed = ""; limparBuscaFeed(); atualizarFiltrosFeed(); });
-document.querySelectorAll("[data-tema-feed]").forEach(b => b.addEventListener("click", () => { temaFeed = temaFeed === b.dataset.temaFeed ? "" : b.dataset.temaFeed; soSalvos = false; atualizarFiltrosFeed(); }));
+document.querySelectorAll("[data-tema-feed]").forEach(b => b.addEventListener("click", () => { sairHashtag(); temaFeed = temaFeed === b.dataset.temaFeed ? "" : b.dataset.temaFeed; soSalvos = false; atualizarFiltrosFeed(); }));
 campoBuscaFeed?.addEventListener("input", () => {
+  sairHashtag();
   buscaFeed = campoBuscaFeed.value.trim();
   atualizarFiltrosFeed();
 });
@@ -2082,7 +2154,7 @@ function renderizarPosts() {
 
 // A navegação notifica o módulo sem depender de um novo acesso ao Firebase.
 document.addEventListener("site:pagechange", event => {
-  if (event.detail.page === "comunidade") { agendarRenderPosts(); }
+  if (event.detail.page === "comunidade") { sincronizarRotaHashtag(); agendarRenderPosts(); }
   else { ultimoLinkPost = ""; fecharComentariosAtivos(); }
 });
 
@@ -2097,18 +2169,40 @@ function marcarCarrosselPerfil(tile, post) {
   badge.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="13" height="13" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M4 16V6a2 2 0 0 1 2-2h10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
   tile.append(badge);
 }
-function criarGaleriaPost(post) {
+function criarGaleriaPost(post, card) {
   const fotos = fotosDoPost(post);
   const miniatura = document.createElement("button"); miniatura.type = "button"; miniatura.className = "post-imagem-miniatura";
   const img = document.createElement("img"); img.className = "post-imagem"; img.loading = "lazy"; img.decoding = "async"; img.draggable = false;
   miniatura.append(img);
-  let indice = 0, inicio = null, ignorarCliqueAte = 0;
+  let indice = 0, inicio = null, ignorarCliqueAte = 0, ultimoToque = null;
   const atualizarFoto = () => {
     img.src = fotos[indice]; img.alt = `Foto ${indice+1} de ${fotos.length}: ${post.titulo || "publicação"}`;
-    miniatura.setAttribute("aria-label", `Ampliar foto ${indice+1} de ${fotos.length}`);
+    miniatura.setAttribute("aria-label", `Foto ${indice+1} de ${fotos.length}. Dois toques para curtir a publicação`);
   };
   atualizarFoto();
-  miniatura.addEventListener("click", () => { if (Date.now() >= ignorarCliqueAte) abrirImagemAmpliada(fotos[indice], img.alt); });
+  // Um toque não faz nada. Dois toques próximos apenas curtem, nunca descurtem.
+  function curtirFoto() {
+    if (!usuarioPodeInteragir()) return;
+    miniatura.querySelector(".ig-double-like-heart")?.remove();
+    const coracao = iconeFeed("heart");
+    coracao.classList.add("ig-double-like-heart");
+    miniatura.append(coracao);
+    coracao.addEventListener("animationend", () => coracao.remove(), {once:true});
+    setTimeout(() => coracao.remove(), 1000);
+    void registrarReacao(post.id, "like", card, true);
+  }
+  miniatura.addEventListener("click", e => {
+    const agora = Date.now();
+    if (agora < ignorarCliqueAte) { ultimoToque = null; return; }
+    // Enter/Espaço são alternativas acessíveis ao gesto de toque duplo.
+    if (e.detail === 0) { ultimoToque = null; curtirFoto(); return; }
+    const ponto = {tempo:agora, x:e.clientX, y:e.clientY, indice};
+    if (ultimoToque && agora-ultimoToque.tempo <= 400 && ultimoToque.indice === indice
+        && Math.hypot(ponto.x-ultimoToque.x,ponto.y-ultimoToque.y) <= 48) {
+      ultimoToque = null;
+      curtirFoto();
+    } else ultimoToque = ponto;
+  });
   if (fotos.length === 1) return miniatura;
   const galeria = document.createElement("div"); galeria.className = "ig-post-gallery"; galeria.setAttribute("role","group"); galeria.setAttribute("aria-label","Carrossel de fotos");
   const palco = document.createElement("div"); palco.className = "ig-gallery-stage"; palco.append(miniatura);
@@ -2118,15 +2212,15 @@ function criarGaleriaPost(post) {
   const pontos = document.createElement("div"); pontos.className="ig-gallery-dots";
   const botoes = fotos.map((_,i) => { const btn=document.createElement("button"); btn.type="button"; btn.setAttribute("aria-label",`Ver foto ${i+1}`); btn.addEventListener("click",()=>ir(i)); pontos.append(btn); return btn; });
   function ir(n) {
-    indice=Math.max(0,Math.min(fotos.length-1,n)); atualizarFoto(); contador.textContent=`${indice+1}/${fotos.length}`;
+    ultimoToque=null; indice=Math.max(0,Math.min(fotos.length-1,n)); atualizarFoto(); contador.textContent=`${indice+1}/${fotos.length}`;
     anterior.disabled=indice===0; proxima.disabled=indice===fotos.length-1;
     botoes.forEach((btn,i)=>btn.setAttribute("aria-current",i===indice?"true":"false"));
   }
   anterior.addEventListener("click",()=>ir(indice-1)); proxima.addEventListener("click",()=>ir(indice+1));
   galeria.addEventListener("keydown",e=>{if(e.key==="ArrowLeft"||e.key==="ArrowRight"){e.preventDefault();ir(indice+(e.key==="ArrowLeft"?-1:1));}});
   miniatura.addEventListener("touchstart",e=>{inicio=e.touches.length===1?{x:e.touches[0].clientX,y:e.touches[0].clientY}:null;},{passive:true});
-  miniatura.addEventListener("touchcancel",()=>{inicio=null;});
-  miniatura.addEventListener("touchend",e=>{if(!inicio)return;const t=e.changedTouches[0];const dx=t.clientX-inicio.x,dy=t.clientY-inicio.y;inicio=null;if(Math.abs(dx)>42 && Math.abs(dx)>Math.abs(dy)*1.25){ignorarCliqueAte=Date.now()+400;ir(indice+(dx<0?1:-1));}},{passive:true});
+  miniatura.addEventListener("touchcancel",()=>{inicio=null;ultimoToque=null;});
+  miniatura.addEventListener("touchend",e=>{if(!inicio)return;const t=e.changedTouches[0];const dx=t.clientX-inicio.x,dy=t.clientY-inicio.y;inicio=null;if(Math.hypot(dx,dy)>18){ultimoToque=null;ignorarCliqueAte=Date.now()+350;}if(Math.abs(dx)>42 && Math.abs(dx)>Math.abs(dy)*1.25){ir(indice+(dx<0?1:-1));}},{passive:true});
   palco.append(contador,anterior,proxima); galeria.append(palco,pontos); ir(0); return galeria;
 }
 function criarCardPost(post) {
@@ -2292,7 +2386,7 @@ function criarCardPost(post) {
     });
     legenda.appendChild(expandir);
   }
-  if (post.imagem) card.appendChild(criarGaleriaPost(post));
+  if (post.imagem) card.appendChild(criarGaleriaPost(post, card));
 
   const acoes = document.createElement("div");
   acoes.className = "post-acoes";
@@ -2664,8 +2758,9 @@ function observarContagemComentarios(postId, card, contador) {
   );
   unsubscribeContagemComentarios.set(postId, unsubscribe);
 }
-async function registrarReacao(postId, tipo, card) {
+async function registrarReacao(postId, tipo, card, somenteCurtir = false) {
   if (card.dataset.votoPendente || !usuarioPodeInteragir()) return;
+  if (somenteCurtir && tipo === "like" && card.dataset.minhaReacao === "like") return;
   card.dataset.votoPendente = "true";
   const usuario = auth.currentUser;
   const ref = doc(db, "posts", postId, "reacoes", usuario.uid);
@@ -3436,50 +3531,6 @@ async function carregarComentarios(postId, elemento) {
   }
 }
 
-// --- Visualização de imagens ---
-function abrirImagemAmpliada(src, titulo = "Imagem") {
-  let overlay = document.getElementById("imagem-ampliada-overlay");
-  if (!overlay) {
-    overlay = document.createElement("div");
-    overlay.id = "imagem-ampliada-overlay";
-    overlay.className = "imagem-ampliada-overlay";
-    overlay.hidden = true;
-    const conteudo = document.createElement("div");
-    conteudo.className = "imagem-ampliada-conteudo";
-    const fechar = document.createElement("button");
-    fechar.type = "button";
-    fechar.className = "imagem-ampliada-fechar";
-    fechar.textContent = "×";
-    fechar.setAttribute("aria-label", "Fechar imagem");
-    const img = document.createElement("img");
-    img.id = "imagem-ampliada-img";
-    img.alt = "";
-    conteudo.append(fechar, img);
-    overlay.appendChild(conteudo);
-    document.body.appendChild(overlay);
-    fechar.addEventListener("click", () => {
-      overlay.hidden = true;
-      document.body.classList.remove("imagem-ampliada-aberta");
-    });
-    overlay.addEventListener("click", event => {
-      if (event.target === overlay) {
-        overlay.hidden = true;
-        document.body.classList.remove("imagem-ampliada-aberta");
-      }
-    });
-    document.addEventListener("keydown", event => {
-      if (event.key === "Escape" && !overlay.hidden) {
-        overlay.hidden = true;
-        document.body.classList.remove("imagem-ampliada-aberta");
-      }
-    });
-  }
-  const img = overlay.querySelector("#imagem-ampliada-img");
-  img.src = src;
-  img.alt = titulo;
-  overlay.hidden = false;
-  document.body.classList.add("imagem-ampliada-aberta");
-}
 function formatarData(timestamp) {
   if (!timestamp?.toDate) return "Agora";
   return timestamp.toDate().toLocaleString("pt-BR", {
@@ -4984,7 +5035,15 @@ function renderMencoes(elemento, texto) {
   texto = String(texto || "");
   const mapa = perfisPorHandle();
   let inicio = 0;
-  for (const token of tokensMencao(texto)) {
+  const tokens = [...tokensMencao(texto),...tokensHashtag(texto)].sort((a,b)=>a.inicio-b.inicio);
+  for (const token of tokens) {
+    if(token.inicio<inicio)continue;
+    if(token.tag){
+      elemento.append(document.createTextNode(texto.slice(inicio,token.inicio)));
+      const link=document.createElement("a");link.className="iv-hashtag-link";link.href=`#hashtag/${encodeURIComponent(token.tag)}`;link.textContent=token.literal;
+      link.addEventListener("click",event=>{if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;event.preventDefault();event.stopPropagation();abrirHashtag(token.tag);});
+      elemento.append(link);inicio=token.fim;continue;
+    }
     const perfil = mapa.get(token.handle);
     if (!perfil) continue;
     elemento.append(document.createTextNode(texto.slice(inicio, token.inicio)));
@@ -5008,6 +5067,21 @@ function alvoMencao(input) {
   const resto = /^[a-z0-9._-]*/i.exec(input.value.slice(pos))[0];
   return {inicio: pos - match[2].length - 1, fim: pos + resto.length, busca: match[2].toLowerCase()};
 }
+function alvoHashtag(input) {
+  if(input.selectionStart!==input.selectionEnd)return null;
+  const pos=input.selectionStart;
+  const match=/(?<![\p{L}\p{N}\p{M}_#@])#([\p{L}\p{N}\p{M}_]{0,50})$/u.exec(input.value.slice(0,pos));
+  if(!match)return null;
+  const resto=/^[\p{L}\p{N}\p{M}_]*/u.exec(input.value.slice(pos))[0];
+  return {inicio:pos-match[0].length,fim:pos+resto.length,busca:normalizarHashtag(match[1]),tipo:"hashtag"};
+}
+function alvoSugestao(input){return alvoHashtag(input)||alvoMencao(input);}
+function sugestoesHashtag(busca){
+  const temas=["Sustentabilidade","Inovação","MeioAmbiente","Reciclagem","Empreendedorismo","EnergiaLimpa"];
+  const tags=hashtagsOrdenadas();const existentes=new Set(tags.map(t=>t.tag));
+  for(const tema of temas){const tag=normalizarHashtag(tema);if(!existentes.has(tag))tags.push({tag,literal:`#${tema}`,count:0});}
+  return tags.filter(t=>normalizarBuscaFeed(t.tag).startsWith(normalizarBuscaFeed(busca))).slice(0,6);
+}
 let mencaoListaId = 0;
 function instalarMencoes(input) {
   const lista = document.createElement("div");
@@ -5025,10 +5099,10 @@ function instalarMencoes(input) {
     input.setAttribute("aria-expanded", "false");
   }
   function selecionar(i) {
-    const alvo = alvoMencao(input), perfil = opcoes[i];
+    const alvo = alvoSugestao(input), perfil = opcoes[i];
     if (!alvo || !perfil) return fechar();
     const sufixo = input.value.slice(alvo.fim);
-    const insercao = `@${perfil.handle}${/^\s/.test(sufixo) ? "" : " "}`;
+    const insercao = `${perfil.tag?perfil.literal:`@${perfil.handle}`}${/^\s/.test(sufixo) ? "" : " "}`;
     if (input.maxLength >= 0 && input.value.length - (alvo.fim-alvo.inicio) + insercao.length > input.maxLength) return fechar();
     input.focus(); input.setRangeText(insercao, alvo.inicio, alvo.fim, "end");
     fechar(); input.dispatchEvent(new Event("input", {bubbles:true}));
@@ -5039,20 +5113,21 @@ function instalarMencoes(input) {
     if (lista.children[ativo]) input.setAttribute("aria-activedescendant",lista.children[ativo].id);
   }
   function atualizar() {
-    const alvo = alvoMencao(input);
+    const alvo = alvoSugestao(input);
     if (!alvo || !auth.currentUser || input.disabled) return fechar();
     const busca = alvo.busca;
-    opcoes = Array.from(perfisPorHandle().values()).filter(p=>p.handle.startsWith(busca))
+    lista.setAttribute("aria-label",alvo.tipo==="hashtag"?"Sugestões de hashtags":"Sugestões de usuários");
+    opcoes = alvo.tipo==="hashtag" ? sugestoesHashtag(busca) : Array.from(perfisPorHandle().values()).filter(p=>p.handle.startsWith(busca))
       .sort((a,b)=>a.handle.localeCompare(b.handle)).slice(0,6);
     if (!opcoes.length) return fechar();
     lista.replaceChildren(); ativo=0;
     opcoes.forEach((p,i)=>{
       const item = document.createElement("button"); item.type="button"; item.tabIndex=-1;
       item.className="iv-mention-option"; item.id=`${lista.id}-${i}`; item.setAttribute("role","option");
-      const avatar = document.createElement("span"); avatar.className="iv-mention-avatar"; aplicarAvatar(avatar,p.uid,p.nome);
+      const avatar = document.createElement("span"); avatar.className="iv-mention-avatar"; if(p.tag)avatar.textContent="#";else aplicarAvatar(avatar,p.uid,p.nome);
       const info = document.createElement("span"); info.className="iv-mention-info";
-      const nome = document.createElement("strong"); nome.textContent=p.nome;
-      const handle = document.createElement("small"); handle.textContent=`@${p.handle}`;
+      const nome = document.createElement("strong"); nome.textContent=p.tag?p.literal:p.nome;
+      const handle = document.createElement("small"); handle.textContent=p.tag?(p.count?`${p.count} ${p.count===1?"publicação":"publicações"}`:"Sugestão de assunto"):`@${p.handle}`;
       info.append(nome,handle); item.append(avatar,info);
       item.addEventListener("pointerdown", e=>e.preventDefault());
       item.addEventListener("click",()=>selecionar(i));
@@ -5102,3 +5177,7 @@ async function criarComMencoes(referencia, dados, contexto) {
   }
   await batch.commit(); return ref;
 }
+
+// Retorno ao feed sem alterar as demais funções.
+document.getElementById("iv-hashtag-back").addEventListener("click",()=>window.showPage?.("comunidade"));
+if(document.body.dataset.activePage==="comunidade")sincronizarRotaHashtag();

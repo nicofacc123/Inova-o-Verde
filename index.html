@@ -22,7 +22,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Montserrat:wght@700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=c7ca4b0d6a98">
+  <link rel="stylesheet" href="style.css?v=f91ee5b92850">
 
   <!-- SEO e compartilhamento -->
   <link rel="canonical" href="https://inovacaoverde.com.br/">
@@ -607,7 +607,7 @@
         </div>
         <div class="desktop-feed-search" id="community-feed-search">
           <label for="feed-busca">Pesquisar na comunidade</label>
-          <div class="desktop-feed-search-field"><svg class="community-desktop-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg><input id="feed-busca" type="search" placeholder="Buscar publicações ou @usuário" autocomplete="off" spellcheck="false" maxlength="100"></div>
+          <div class="desktop-feed-search-field"><svg class="community-desktop-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg><input id="feed-busca" type="search" placeholder="Publicações, @usuários ou #hashtags" autocomplete="off" spellcheck="false" maxlength="100"></div>
           <span id="feed-busca-status" class="desktop-search-status" role="status" aria-live="polite"></span>
         </div>
         <div class="filtros-comunidade" aria-label="Ordenar publicações">
@@ -626,6 +626,11 @@
             <button type="button" id="mobile-feed-search-toggle" class="community-mobile-slot" aria-label="Pesquisar publicações" aria-expanded="false" aria-controls="community-feed-search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg></button>
           </div>
           <div id="mobile-feed-search-slot" class="community-mobile-slot"></div>
+          <section id="iv-hashtag-page" class="iv-hashtag-page" aria-labelledby="iv-hashtag-title" hidden>
+            <button id="iv-hashtag-back" type="button" class="iv-hashtag-back">← Voltar à comunidade</button>
+            <div class="iv-hashtag-heading"><span aria-hidden="true">#</span><div><h2 id="iv-hashtag-title"></h2><p id="iv-hashtag-count" aria-live="polite"></p></div></div>
+          </section>
+          <details class="iv-hashtag-trends"><summary>Hashtags em alta</summary><div id="iv-hashtag-trends-list" class="iv-hashtag-trends-list"></div></details>
           <p id="feed-filtro-vazio" class="feed-vazio" hidden>Nenhuma publicação neste filtro.</p>
           <div id="feed-comunidade">
             <div class="feed-skeleton" role="status" aria-label="Carregando publicações">
@@ -1141,7 +1146,7 @@
     </form>
   </dialog>
 
-  <script src="script.js?v=6ec81173ef2f"></script>
-  <script type="module" src="community.js?v=25213cb40033"></script>
+  <script src="script.js?v=e8133e249350"></script>
+  <script type="module" src="community.js?v=15a40ced18d4"></script>
 </body>
 </html>
