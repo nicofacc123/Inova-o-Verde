@@ -912,7 +912,7 @@ function fecharJanelaAuth(forcar = false) {
 }
 function talvezAbrirJanelaAuth() {
   if (!authResolvido || auth.currentUser || authEmEnvio || authAutoExibido) return;
-  if (document.body.dataset.activePage === "comunidade" && !location.hash.startsWith("#post-")) abrirJanelaAuth();
+  if (document.body.dataset.activePage === "comunidade" && location.hash !== "#buscar" && !location.hash.startsWith("#post-")) abrirJanelaAuth();
 }
 function definirEnvioAuth(ativo) {
   authEmEnvio = ativo;
@@ -1238,7 +1238,8 @@ onSnapshot(collection(db, "usuarios"), snapshot => {
   });
   publicProfileRender();
   followRenderDialog();
-}, erro => { publicProfileUsersReady = true; publicProfileUsersError = true; publicProfileRender(); console.error("Erro ao carregar perfis:", erro); });
+  ivSearchRender();
+}, erro => { publicProfileUsersReady = true; publicProfileUsersError = true; publicProfileRender(); ivSearchRender(); console.error("Erro ao carregar perfis:", erro); });
 
 onSnapshot(collection(db, "adminsPublicos"), snapshot => {
   adminUidsPublicos.clear();
@@ -2019,8 +2020,9 @@ onSnapshot(consultaPosts, snapshot => {
   atualizarAtividadesPerfil();
   agendarRenderPosts();
   publicProfileRender();
+  ivSearchRender();
 }, erro => {
-  publicProfilePostsError = true; publicProfileRender();
+  publicProfilePostsError = true; publicProfileRender(); ivSearchRender();
   console.error("Erro ao carregar feed:", erro);
   if (!cardsPorPost.size) feed.textContent = "Não foi possível carregar as publicações. Tente novamente mais tarde.";
   if (!postsCarregados) perfilListaPosts.textContent = "Não foi possível carregar suas publicações.";
@@ -4945,6 +4947,7 @@ function followRender(){
   followButtonState(followAction,publicPage?followViewUid:"");
   if(publicPage&&auth.currentUser&&followOwnError)status.textContent="Não foi possível carregar quem você segue. Confira as permissões do Firebase.";
   followRenderDialog();
+  ivSearchFollowState();
 }
 function followRenderDialog(){
   if(!followDialog.open||followDialogUid!==followViewUid)return;
@@ -4993,6 +4996,7 @@ async function followToggle(target){
     console.error("Erro ao alterar conexão:",error.code);
     const msg=error.code==="permission-denied"?"Não foi possível alterar a conexão. Verifique as regras do Firebase ou atualize a página.":"Não foi possível alterar a conexão. Confira a internet e tente novamente.";
     const status=document.getElementById(document.body.dataset.activePage==="perfil-publico"?"public-follow-status":"private-follow-status");
+    if(document.getElementById("iv-search-dialog")?.open) document.getElementById("iv-search-notice").textContent=msg;
     if(followDialog.open){const notice=document.createElement("p");notice.className="follow-status";notice.setAttribute("role","alert");notice.textContent=msg;document.getElementById("follow-dialog-list").prepend(notice);}
     else status.textContent=msg;
     window.setTimeout(()=>{if(status.textContent===msg)status.textContent="";},7000);
@@ -5179,5 +5183,53 @@ async function criarComMencoes(referencia, dados, contexto) {
 }
 
 // Retorno ao feed sem alterar as demais funções.
-document.getElementById("iv-hashtag-back").addEventListener("click",()=>window.showPage?.("comunidade"));
+document.getElementById("iv-hashtag-back").addEventListener("click",()=>{if(history.state?.ivSearchFromResult)history.back();else window.showPage?.("comunidade");});
 if(document.body.dataset.activePage==="comunidade")sincronizarRotaHashtag();
+
+// Pesquisa integrada: usa os caches de perfis e posts públicos já existentes.
+const ivSearch = document.getElementById("iv-search-dialog");
+const ivSearchInput = document.getElementById("iv-search-input");
+let ivSearchTab = "people", ivSearchLimit = 24, ivSearchPrefix = "";
+function ivSearchHistoryKey(){return `iv-search-history:${auth.currentUser?.uid || 'guest'}`;}
+function ivSearchHistory(){try{const a=JSON.parse(localStorage.getItem(ivSearchHistoryKey())||'[]');return Array.isArray(a)?a.filter(x=>typeof x?.q==='string'&&['people','posts','tags'].includes(x.tab)).slice(0,8):[];}catch{return [];}}
+function ivSearchSave(q=ivSearchInput.value.trim(),tab=ivSearchTab){if(!q)return;try{localStorage.setItem(ivSearchHistoryKey(),JSON.stringify([{q,tab},...ivSearchHistory().filter(x=>x.q.toLowerCase()!==q.toLowerCase()||x.tab!==tab)].slice(0,8)));}catch{}}
+function ivSearchEl(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e;}
+function ivSearchClose(){if(location.hash==='#buscar'){if(history.state?.ivSearchFrom)history.back();else{history.replaceState(null,'','#comunidade');window.showPage?.('comunidade',false,false);}}else if(ivSearch.open)ivSearch.close();}
+function ivSearchOpen(){ivSearchInput.value='';ivSearchPrefix='';ivSearchTab='people';ivSearchLimit=24;document.getElementById('iv-search-notice').textContent='';window.showPage?.('buscar',true,false);if(location.hash==='#buscar')history.replaceState({...history.state,ivSearchFrom:true},'',location.href);}
+function ivSearchRoute(){if(location.hash==='#buscar'&&document.body.dataset.activePage==='comunidade'){if(!ivSearch.open){ivSearch.showModal();ivSearch.scrollTop=0;}ivSearchRender();}else if(ivSearch.open)ivSearch.close();}
+function ivSearchNavigate(route, fallback){ivSearchSave(ivSearchInput.value.trim()||fallback);ivSearch.close();window.showPage?.(route);if(route.startsWith('perfil/')&&document.body.dataset.activePage==='perfil-publico')history.replaceState({...history.state,ivProfileFromFeed:true},'',location.href);else if(route.startsWith('hashtag/'))history.replaceState({...history.state,ivSearchFromResult:true},'',location.href);}
+function ivSearchSelect(tab){ivSearchTab=tab;ivSearchLimit=24;ivSearchRender();}
+function ivSearchFollowState(){const dialog=document.getElementById('iv-search-dialog');if(!dialog?.open)return;dialog.querySelectorAll('[data-iv-search-follow]').forEach(b=>followButtonState(b,b.dataset.ivSearchFollow));}
+function ivSearchPerson(uid){const row=ivSearchEl('div','iv-search-row follow-person');const link=ivSearchEl('button','follow-person-link');link.type='button';const avatar=ivSearchEl('span','follow-avatar');aplicarAvatar(avatar,uid);const info=ivSearchEl('span','iv-search-info'),name=obterNomePorUid(uid),handle=obterUsernamePorUid(uid);info.append(ivSearchEl('strong','',name),ivSearchEl('small','',handle?'@'+handle:'Membro da comunidade'));link.append(avatar,info);link.addEventListener('click',()=>ivSearchNavigate(publicProfileLink(uid),handle?'@'+handle:name));const button=ivSearchEl('button','public-profile-button follow-primary iv-search-follow');button.type='button';button.dataset.ivSearchFollow=uid;followButtonState(button,uid);button.addEventListener('click',()=>{document.getElementById('iv-search-notice').textContent='';followToggle(uid);});row.append(link,button);return row;}
+function ivSearchItem(title,sub,route,fallback,kind,photo){const button=ivSearchEl('button','iv-search-row iv-search-item');button.type='button';const icon=ivSearchEl('span','iv-search-result-icon',kind==='tag'?'#':'▤');if(photo){const img=ivSearchEl('img');img.src=photo;img.alt='';img.loading='lazy';img.decoding='async';icon.replaceChildren(img);}const info=ivSearchEl('span','iv-search-info');info.append(ivSearchEl('strong','',title),ivSearchEl('small','',sub));button.append(icon,info,ivSearchEl('span','iv-search-chevron','›'));button.addEventListener('click',()=>ivSearchNavigate(route,fallback));return button;}
+function ivSearchRender(){const dialog=document.getElementById('iv-search-dialog');if(!dialog?.open)return;const raw=ivSearchInput.value.trim(), term=normalizarBuscaFeed(raw.replace(/^[@#]/,'')).trim();const result=document.getElementById('iv-search-results'),heading=document.getElementById('iv-search-results-title'),more=document.getElementById('iv-search-more'),recent=document.getElementById('iv-search-recent'),historyList=document.getElementById('iv-search-history');document.getElementById('iv-search-clear').hidden=!raw;dialog.querySelectorAll('[data-iv-search-tab]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.ivSearchTab===ivSearchTab)));result.replaceChildren();historyList.replaceChildren();const historyItems=raw?[]:ivSearchHistory();recent.hidden=!historyItems.length;for(const entry of historyItems){const b=ivSearchEl('button','iv-search-history-item');b.type='button';b.append(ivSearchEl('span','','◷'),ivSearchEl('span','',entry.q));b.addEventListener('click',()=>{ivSearchInput.value=entry.q;ivSearchPrefix=entry.q[0];ivSearchSelect(entry.tab);});historyList.append(b);}
+ let items=[],empty='',waiting=false,failed=false;
+ if(ivSearchTab==='people'){
+  waiting=!publicProfileUsersReady;failed=publicProfileUsersError;
+  items=[...perfisUsuarios.keys()].filter(uid=>{const name=normalizarBuscaFeed(obterNomePorUid(uid)),handle=normalizarBuscaFeed(obterUsernamePorUid(uid));return term?(raw.startsWith('@')?handle.includes(term):term.split(/\s+/).every(t=>(name+' '+handle).includes(t))):uid!==auth.currentUser?.uid&&!followOwn.has(uid);});
+  const rank=uid=>{const h=normalizarBuscaFeed(obterUsernamePorUid(uid)),n=normalizarBuscaFeed(obterNomePorUid(uid));return h===term||n===term?0:h.startsWith(term)||n.startsWith(term)?1:2;};items.sort((a,b)=>rank(a)-rank(b)||obterNomePorUid(a).localeCompare(obterNomePorUid(b),'pt-BR'));
+  heading.textContent=raw?'Pessoas encontradas':'Sugestões de pessoas';empty=raw?'Nenhuma pessoa encontrada.':'Nenhuma sugestão por enquanto.';
+ }else if(ivSearchTab==='posts'){
+  waiting=!postsCarregados;failed=publicProfilePostsError;items=raw?postsSalvos.filter(p=>term.split(/\s+/).every(t=>normalizarBuscaFeed(`${p.titulo||''} ${p.texto||''} ${obterNomePorUid(p.uid,p.autor)} ${obterUsernamePorUid(p.uid)}`).includes(t))):[];heading.textContent='Publicações';empty=raw?'Nenhuma publicação encontrada.':'Digite algo para pesquisar publicações.';
+ }else{
+  waiting=!postsCarregados;failed=publicProfilePostsError;items=raw?hashtagsOrdenadas().filter(x=>normalizarBuscaFeed(x.tag).includes(term)):[];heading.textContent='Hashtags';empty=raw?'Nenhuma hashtag encontrada.':'Digite # e o nome de um assunto.';
+ }
+ if(!items.length){result.append(ivSearchEl('p','iv-search-empty',failed?'Não foi possível carregar os resultados.':waiting?'Carregando…':empty));}else{for(const item of items.slice(0,ivSearchLimit)){if(ivSearchTab==='people')result.append(ivSearchPerson(item));else if(ivSearchTab==='posts')result.append(ivSearchItem(item.titulo||'Publicação',`${obterNomePorUid(item.uid,item.autor)} · ${String(item.texto||'').slice(0,100)}`,`post-${item.id}`,item.titulo||'Publicação','post',fotosDoPost(item)[0]));else result.append(ivSearchItem(item.literal,`${item.count} ${item.count===1?'publicação':'publicações'}`,`hashtag/${encodeURIComponent(item.tag)}`,item.literal,'tag'));}}
+ more.hidden=items.length<=ivSearchLimit;
+}
+for(const id of ['iv-search-open','mobile-feed-search-toggle'])document.getElementById(id).addEventListener('click',ivSearchOpen);
+document.getElementById('iv-search-close').addEventListener('click',ivSearchClose);
+ivSearch.addEventListener('cancel',e=>{e.preventDefault();ivSearchClose();});
+ivSearch.addEventListener('click',e=>{if(e.target!==ivSearch)return;const r=ivSearch.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)ivSearchClose();});
+ivSearchInput.addEventListener('input',()=>{const prefix=ivSearchInput.value.trim()[0]||'';if(prefix!==ivSearchPrefix){if(prefix==='@')ivSearchTab='people';if(prefix==='#')ivSearchTab='tags';ivSearchPrefix=prefix;}ivSearchLimit=24;ivSearchRender();});
+document.getElementById('iv-search-form').addEventListener('submit',e=>{e.preventDefault();ivSearchSave();ivSearchInput.blur();ivSearchRender();});
+document.getElementById('iv-search-clear').addEventListener('click',()=>{ivSearchInput.value='';ivSearchPrefix='';ivSearchLimit=24;ivSearchInput.focus();ivSearchRender();});
+document.getElementById('iv-search-history-clear').addEventListener('click',()=>{try{localStorage.removeItem(ivSearchHistoryKey());}catch{}ivSearchRender();});
+document.getElementById('iv-search-more').addEventListener('click',()=>{ivSearchLimit+=24;ivSearchRender();});
+ivSearch.querySelectorAll('[data-iv-search-tab]').forEach(b=>b.addEventListener('click',()=>ivSearchSelect(b.dataset.ivSearchTab)));
+document.addEventListener('site:pagechange',ivSearchRoute);
+// Altura visível ao abrir o teclado no celular.
+function ivSearchViewport(){if(ivSearch.open)ivSearch.style.setProperty('--iv-search-height',`${Math.floor(window.visualViewport?.height||innerHeight)}px`);}
+window.visualViewport?.addEventListener('resize',ivSearchViewport,{passive:true});
+ivSearch.addEventListener('focusin',ivSearchViewport);
+ivSearchRoute();

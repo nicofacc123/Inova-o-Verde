@@ -22,7 +22,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Montserrat:wght@700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=f91ee5b92850">
+  <link rel="stylesheet" href="style.css?v=9858fc4e9cb4">
 
   <!-- SEO e compartilhamento -->
   <link rel="canonical" href="https://inovacaoverde.com.br/">
@@ -585,18 +585,12 @@
 
         <div id="desktop-feed-navigation" class="desktop-feed-navigation">
           <h3>Explorar</h3>
+          <button type="button" id="iv-search-open" class="iv-search-launch" aria-haspopup="dialog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg><span>Pesquisar</span></button>
           <div id="desktop-feed-order"></div>
           <div id="desktop-feed-scope"></div>
-          <details id="desktop-feed-topics"><summary>Assuntos da comunidade</summary><div id="desktop-topic-slot"></div></details>
+          <details id="desktop-feed-topics" class="iv-hashtag-trends"><summary>Hashtags em alta</summary><div id="iv-hashtag-trends-list" class="iv-hashtag-trends-list"></div></details>
         </div>
         <button type="button" id="desktop-feed-top" class="desktop-feed-top"><svg class="community-desktop-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20V4m-6 6 6-6 6 6"/></svg> Voltar ao topo</button>
-        <aside class="comunidade-assuntos" aria-label="Assuntos da comunidade">
-          <h3>Explore assuntos</h3><p>Publicações que mencionam cada tema.</p>
-          <button type="button" data-tema-feed="Sustentabilidade" aria-pressed="false"><span>Sustentabilidade</span><small data-tema-contagem="Sustentabilidade">—</small></button>
-          <button type="button" data-tema-feed="Reciclagem" aria-pressed="false"><span>Reciclagem</span><small data-tema-contagem="Reciclagem">—</small></button>
-          <button type="button" data-tema-feed="Inovação" aria-pressed="false"><span>Inovação</span><small data-tema-contagem="Inovação">—</small></button>
-          <button type="button" data-tema-feed="Empreendedorismo" aria-pressed="false"><span>Empreendedorismo</span><small data-tema-contagem="Empreendedorismo">—</small></button>
-        </aside>
         </div>
         <div class="community-main">
       <div class="feed-topo">
@@ -605,7 +599,7 @@
           <h2 tabindex="-1"><span class="community-desktop-label">Comunidade</span><span class="community-mobile-label">Publicações</span></h2>
           <div id="mobile-create-slot" class="community-mobile-slot"></div>
         </div>
-        <div class="desktop-feed-search" id="community-feed-search">
+        <div class="desktop-feed-search" id="community-feed-search" hidden>
           <label for="feed-busca">Pesquisar na comunidade</label>
           <div class="desktop-feed-search-field"><svg class="community-desktop-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg><input id="feed-busca" type="search" placeholder="Publicações, @usuários ou #hashtags" autocomplete="off" spellcheck="false" maxlength="100"></div>
           <span id="feed-busca-status" class="desktop-search-status" role="status" aria-live="polite"></span>
@@ -623,14 +617,13 @@
           <div class="feed-controles" aria-label="Filtrar publicações">
             <button type="button" id="feed-todos" aria-pressed="true"><svg class="community-desktop-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M4 10h16"/></svg><span>Todas</span></button>
             <button type="button" id="feed-salvos" aria-pressed="false"><svg class="community-desktop-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4h12v16l-6-4-6 4z"/></svg><span class="community-desktop-label">Salvas neste dispositivo</span><span class="community-mobile-label">Salvas</span></button>
-            <button type="button" id="mobile-feed-search-toggle" class="community-mobile-slot" aria-label="Pesquisar publicações" aria-expanded="false" aria-controls="community-feed-search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg></button>
+            <button type="button" id="mobile-feed-search-toggle" class="community-mobile-slot" aria-label="Pesquisar na comunidade" aria-haspopup="dialog" aria-controls="iv-search-dialog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg></button>
           </div>
           <div id="mobile-feed-search-slot" class="community-mobile-slot"></div>
           <section id="iv-hashtag-page" class="iv-hashtag-page" aria-labelledby="iv-hashtag-title" hidden>
             <button id="iv-hashtag-back" type="button" class="iv-hashtag-back">← Voltar à comunidade</button>
             <div class="iv-hashtag-heading"><span aria-hidden="true">#</span><div><h2 id="iv-hashtag-title"></h2><p id="iv-hashtag-count" aria-live="polite"></p></div></div>
           </section>
-          <details class="iv-hashtag-trends"><summary>Hashtags em alta</summary><div id="iv-hashtag-trends-list" class="iv-hashtag-trends-list"></div></details>
           <p id="feed-filtro-vazio" class="feed-vazio" hidden>Nenhuma publicação neste filtro.</p>
           <div id="feed-comunidade">
             <div class="feed-skeleton" role="status" aria-label="Carregando publicações">
@@ -710,6 +703,13 @@
       </div>
     </section>
 
+    <dialog id="iv-search-dialog" aria-labelledby="iv-search-title" class="iv-search-dialog">
+      <div class="iv-search-head"><button type="button" id="iv-search-close" aria-label="Voltar">←</button><h2 id="iv-search-title">Pesquisar</h2></div>
+      <form id="iv-search-form" role="search"><label class="iv-search-field"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg><input id="iv-search-input" type="search" placeholder="Nome, @usuário ou #hashtag" aria-label="Pesquisar na comunidade" autocomplete="off" maxlength="100" enterkeyhint="search"></label><button id="iv-search-clear" type="button" aria-label="Limpar pesquisa" hidden>×</button></form>
+      <div class="iv-search-tabs" role="group" aria-label="Tipo de pesquisa"><button type="button" data-iv-search-tab="people" aria-pressed="true">Pessoas</button><button type="button" data-iv-search-tab="posts" aria-pressed="false">Publicações</button><button type="button" data-iv-search-tab="tags" aria-pressed="false">Hashtags</button></div>
+      <p id="iv-search-notice" role="status" class="iv-search-notice"></p>
+      <div class="iv-search-scroll"><div id="iv-search-recent" hidden><div class="iv-search-subhead"><h3>Recentes</h3><button type="button" id="iv-search-history-clear">Limpar tudo</button></div><div id="iv-search-history"></div></div><h3 id="iv-search-results-title" class="iv-search-results-title"></h3><div id="iv-search-results"></div><button id="iv-search-more" type="button" hidden>Mostrar mais</button></div>
+    </dialog>
     <dialog id="follow-dialog" class="follow-dialog" aria-labelledby="follow-dialog-title"><div class="follow-dialog-head"><h2 id="follow-dialog-title">Conexões</h2><button type="button" id="follow-dialog-close" aria-label="Fechar">×</button></div><div class="follow-dialog-tabs"><button type="button" data-follow-tab="followers" aria-pressed="true">Seguidores</button><button type="button" data-follow-tab="following" aria-pressed="false">Seguindo</button></div><label class="follow-search-label" for="follow-search">Pesquisar pessoas</label><input id="follow-search" type="search" placeholder="Nome ou @usuário" autocomplete="off"><div id="follow-dialog-list" class="follow-dialog-list" role="region" aria-label="Pessoas"></div></dialog>
   </main>
 
@@ -1146,7 +1146,7 @@
     </form>
   </dialog>
 
-  <script src="script.js?v=e8133e249350"></script>
-  <script type="module" src="community.js?v=15a40ced18d4"></script>
+  <script src="script.js?v=b00c06d38960"></script>
+  <script type="module" src="community.js?v=2d4f4195186c"></script>
 </body>
 </html>

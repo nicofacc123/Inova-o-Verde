@@ -52,7 +52,7 @@ function closeMobilePanels(restoreFocus = false) {
   if (restoreFocus && menuOpen) document.querySelector(".menu-toggle")?.focus({ preventScroll: true });
 }
 function resolvePageId(id) {
-  if (id.startsWith("post-") || id.startsWith("hashtag/")) return "comunidade";
+  if (id === "buscar" || id.startsWith("post-") || id.startsWith("hashtag/")) return "comunidade";
   if (id.startsWith("perfil/")) return "perfil-publico";
   return ({ noticias: "home", links: "praticas" })[id] || id;
 }
@@ -893,8 +893,7 @@ function filtrarCasos(filtro, botao) {
   const desktop = window.matchMedia("(min-width: 861px)");
   const destinos = [
     [".filtros-comunidade", "#desktop-feed-order"],
-    [".feed-controles", "#desktop-feed-scope"],
-    [".comunidade-assuntos", "#desktop-topic-slot"]
+    [".feed-controles", "#desktop-feed-scope"]
   ].map(([origem, destino]) => {
     const elemento = document.querySelector(origem);
     const alvo = document.querySelector(destino);
@@ -909,36 +908,7 @@ function filtrarCasos(filtro, botao) {
   const launcherMarker = document.createComment("posição desktop: criar publicação");
   launcher?.before(launcherMarker);
   document.getElementById("mobile-community-profile")?.addEventListener("click", () => showPage("perfil"));
-  const busca = document.getElementById("community-feed-search");
-  const campoBusca = document.getElementById("feed-busca");
-  const botaoBusca = document.getElementById("mobile-feed-search-toggle");
-  const slotBusca = document.getElementById("mobile-feed-search-slot");
-  const marcadorBusca = document.createComment("posição desktop: pesquisa");
-  busca?.before(marcadorBusca);
-  function abrirBuscaMobile(aberta, focar = false) {
-    if (!slotBusca || !botaoBusca) return;
-    slotBusca.classList.toggle("busca-aberta", aberta);
-    botaoBusca.setAttribute("aria-expanded", String(aberta));
-    botaoBusca.setAttribute("aria-label", aberta ? "Fechar pesquisa" : "Pesquisar publicações");
-    if (aberta && focar) campoBusca?.focus();
-    if (!aberta && focar && campoBusca) {
-      campoBusca.value = "";
-      campoBusca.dispatchEvent(new Event("input", { bubbles: true }));
-      botaoBusca.focus({ preventScroll: true });
-    }
-  }
-  botaoBusca?.addEventListener("click", () => abrirBuscaMobile(botaoBusca.getAttribute("aria-expanded") !== "true", true));
-  campoBusca?.addEventListener("keydown", event => {
-    if (event.key === "Escape" && !desktop.matches) abrirBuscaMobile(false, true);
-  });
   function organizarComunidade() {
-    if (busca && slotBusca) {
-      if (desktop.matches) marcadorBusca.after(busca);
-      else {
-        slotBusca.append(busca);
-        abrirBuscaMobile(Boolean(campoBusca?.value));
-      }
-    }
     if (launcher && mobileSlot) {
       if (desktop.matches) launcherMarker.after(launcher);
       else mobileSlot.append(launcher);
