@@ -84,7 +84,7 @@ const composerAddImage = document.getElementById("composer-add-image");
 const mobileCreate = document.getElementById("mobile-create-post");
 let composerOwner = null;
 let composerFocus = null;
-let composerPreviewVersion = 0;
+let composerFotos = [];
 let composerBackground = [];
 const composerMobile = window.matchMedia("(max-width: 860px)");
 const nomeUsuario = document.getElementById("nome-usuario");
@@ -97,8 +97,8 @@ const cadastroErro = document.getElementById("cadastro-erro");
 const loginErro = document.getElementById("login-erro");
 const postImagemInput = document.getElementById("post-imagem");
 const postImagemPreview = document.getElementById("post-imagem-preview");
-const postImagemPreviewImg = document.getElementById("post-imagem-preview-img");
-const postImagemRemover = document.getElementById("post-imagem-remover");
+const postImagemLista = document.getElementById("post-imagem-lista");
+const postImagemContador = document.getElementById("post-imagem-contador");
 const notificacoesWrap = document.getElementById("notificacoes-wrap");
 const notificacoesBotao = document.getElementById("notificacoes-botao");
 const notificacoesBadge = document.getElementById("notificacoes-badge");
@@ -1277,12 +1277,32 @@ function mostrarErroComposer(texto = "") {
   composerError.textContent = texto;
   composerError.hidden = !texto;
 }
+function renderizarFotosComposer() {
+  postImagemLista.replaceChildren();
+  postImagemPreview.hidden = !composerFotos.length;
+  postImagemContador.textContent = `${composerFotos.length} / 5 fotos · Use as setas para organizar`;
+  composerAddImage.querySelector("span").textContent = composerFotos.length ? `Adicionar fotos (${composerFotos.length}/5)` : "Adicionar fotos";
+  composerAddImage.disabled = btnPublicar.disabled || composerFotos.length >= 5;
+  composerFotos.forEach((foto, i) => {
+    const tile = document.createElement("div"); tile.className = "composer-gallery-tile";
+    const img = document.createElement("img"); img.src = foto.url; img.alt = `Foto ${i+1}`;
+    const numero = document.createElement("span"); numero.className = "composer-gallery-number"; numero.textContent = i+1;
+    const controls = document.createElement("div"); controls.className = "composer-gallery-controls";
+    for (const [acao, texto, rotulo, indisponivel] of [["prev","‹","Mover foto para antes",i===0],["next","›","Mover foto para depois",i===composerFotos.length-1],["remove","×","Remover foto",false]]) {
+      const btn = document.createElement("button"); btn.type = "button"; btn.textContent = texto; btn.title = rotulo; btn.setAttribute("aria-label",`${rotulo} (${i+1})`); btn.disabled = indisponivel || btnPublicar.disabled;
+      btn.addEventListener("click", () => {
+        if (btnPublicar.disabled) return;
+        if (acao === "remove") { URL.revokeObjectURL(composerFotos.splice(i,1)[0].url); }
+        else { const j = i+(acao==="prev"?-1:1); [composerFotos[i],composerFotos[j]]=[composerFotos[j],composerFotos[i]]; }
+        mostrarErroComposer(); renderizarFotosComposer();
+      }); controls.append(btn);
+    }
+    tile.append(img,numero,controls); postImagemLista.append(tile);
+  });
+}
 function limparImagemComposer() {
-  composerPreviewVersion++;
-  postImagemInput.value = "";
-  postImagemPreviewImg.removeAttribute("src");
-  postImagemPreview.hidden = true;
-  composerAddImage.querySelector("span").textContent = "Adicionar foto";
+  composerFotos.forEach(foto => URL.revokeObjectURL(foto.url));
+  composerFotos = []; postImagemInput.value = ""; renderizarFotosComposer();
 }
 function atualizarEstadoComposer(aberto) {
   document.body.classList.toggle("composer-open", aberto);
@@ -1353,8 +1373,8 @@ function fecharCriacaoPublicacao({ navegar = true, restaurarFoco = true } = {}) 
 function solicitarFechamentoPublicacao(navegar = true) {
   if (criarPublicacao.hidden) return true;
   if (btnPublicar.disabled) return false;
-  const rascunho = postTitulo.value.trim() || postTexto.value.trim() || postImagemInput.files?.length;
-  if (rascunho && !window.confirm("Descartar esta publicação? O texto e a foto serão perdidos.")) return false;
+  const rascunho = postTitulo.value.trim() || postTexto.value.trim() || composerFotos.length;
+  if (rascunho && !window.confirm("Descartar esta publicação? O texto e as fotos serão perdidos.")) return false;
   fecharCriacaoPublicacao({ navegar, restaurarFoco: navegar });
   return true;
 }
@@ -1366,7 +1386,6 @@ criarPublicacao.addEventListener("click", event => {
   if (event.target === criarPublicacao) solicitarFechamentoPublicacao();
 });
 composerAddImage.addEventListener("click", () => postImagemInput.click());
-postImagemRemover.addEventListener("click", () => { limparImagemComposer(); mostrarErroComposer(); });
 window.addEventListener("resize", atualizarViewportComposer, { passive: true });
 window.visualViewport?.addEventListener("resize", atualizarViewportComposer, { passive: true });
 window.visualViewport?.addEventListener("scroll", atualizarViewportComposer, { passive: true });
@@ -1381,7 +1400,7 @@ document.addEventListener("keydown", event => {
   else if (!event.shiftKey && document.activeElement === ultimo) { event.preventDefault(); primeiro?.focus(); }
 });
 window.addEventListener("beforeunload", event => {
-  if (!criarPublicacao.hidden && (postTitulo.value.trim() || postTexto.value.trim() || postImagemInput.files?.length)) {
+  if (!criarPublicacao.hidden && (postTitulo.value.trim() || postTexto.value.trim() || composerFotos.length)) {
     event.preventDefault(); event.returnValue = "";
   }
 });
@@ -1405,7 +1424,7 @@ function carregarImagem(dataUrl) {
     imagem.src = dataUrl;
   });
 }
-async function comprimirImagem(arquivo) {
+async function comprimirImagem(arquivo, limite = LIMITE_IMAGEM_DATA_URL) {
   if (!arquivo) return "";
   if (!arquivo.type?.startsWith("image/")) {
     throw new Error("Escolha um arquivo de imagem.");
@@ -1426,23 +1445,23 @@ async function comprimirImagem(arquivo) {
   if (!ctx) throw new Error("Seu navegador não conseguiu preparar a imagem.");
   let resultado = "";
   let qualidade = 0.78;
-  for (let tentativa = 0; tentativa < 12; tentativa++) {
+  for (let tentativa = 0; tentativa < 24; tentativa++) {
     canvas.width = largura;
     canvas.height = altura;
     ctx.fillStyle = "#ffffff";
     ctx.fillRect(0, 0, largura, altura);
     ctx.drawImage(imagem, 0, 0, largura, altura);
     resultado = canvas.toDataURL("image/jpeg", qualidade);
-    if (resultado.length <= LIMITE_IMAGEM_DATA_URL) return resultado;
+    if (resultado.length <= limite) return resultado;
     if (qualidade > 0.48) {
       qualidade -= 0.08;
     } else {
-      largura = Math.max(480, Math.round(largura * 0.82));
-      altura = Math.max(360, Math.round(altura * 0.82));
+      largura = Math.max(1, Math.round(largura * 0.82));
+      altura = Math.max(1, Math.round(altura * 0.82));
       qualidade = 0.62;
     }
   }
-  if (resultado.length > LIMITE_IMAGEM_DATA_URL) {
+  if (resultado.length > limite) {
     throw new Error("A imagem ficou grande demais mesmo após a compressão. Escolha outra imagem.");
   }
   return resultado;
@@ -1497,25 +1516,15 @@ function configurarPreviewImagem(input, caixa, imagem, remover) {
     caixa.hidden = true;
   });
 }
-// Prévia isolada: valida antes de ler e ignora leituras antigas após remover/fechar.
-postImagemInput.addEventListener("change", async () => {
-  const arquivo = postImagemInput.files?.[0];
-  if (!arquivo) { limparImagemComposer(); return; }
-  const versao = ++composerPreviewVersion;
+// Selecione várias fotos, inclusive em seleções sucessivas.
+postImagemInput.addEventListener("change", () => {
+  const arquivos = [...(postImagemInput.files || [])]; postImagemInput.value = "";
+  if (criarPublicacao.hidden || btnPublicar.disabled || !arquivos.length) return;
   mostrarErroComposer();
-  try {
-    if (!["image/jpeg", "image/png", "image/webp"].includes(arquivo.type)) throw new Error("Escolha uma imagem JPG, PNG ou WebP.");
-    if (arquivo.size > LIMITE_ARQUIVO_ORIGINAL) throw new Error("A imagem deve ter no máximo 12 MB.");
-    const dataUrl = await lerArquivoComoDataURL(arquivo);
-    if (versao !== composerPreviewVersion || criarPublicacao.hidden) return;
-    postImagemPreviewImg.src = dataUrl;
-    postImagemPreview.hidden = false;
-    composerAddImage.querySelector("span").textContent = "Trocar foto";
-  } catch (erro) {
-    if (versao !== composerPreviewVersion) return;
-    limparImagemComposer();
-    mostrarErroComposer(erro.message || "Não foi possível abrir a foto.");
-  }
+  if (composerFotos.length + arquivos.length > 5) { mostrarErroComposer("Você pode adicionar até 5 fotos por publicação."); return; }
+  if (arquivos.some(a => !["image/jpeg","image/png","image/webp"].includes(a.type) || a.size > LIMITE_ARQUIVO_ORIGINAL || !a.size)) { mostrarErroComposer("Escolha fotos JPG, PNG ou WebP de até 12 MB cada."); return; }
+  composerFotos.push(...arquivos.map(arquivo => ({arquivo,url:URL.createObjectURL(arquivo)})));
+  renderizarFotosComposer();
 });
 perfilIrLogin?.addEventListener("click", () => {
   window.showPage?.("comunidade");
@@ -1660,23 +1669,29 @@ formPublicacao.addEventListener("submit", async (event) => {
   const usuario = auth.currentUser;
   const titulo = postTitulo.value.trim();
   const texto = postTexto.value.trim();
-  const arquivoImagem = postImagemInput?.files?.[0] || null;
+  const arquivosImagem = composerFotos.map(foto => foto.arquivo);
   if (!titulo || !texto) {
     mostrarErroComposer("Preencha título e conteúdo.");
     return;
   }
   try {
     mostrarErroComposer();
-    for (const campo of [btnPublicar, btnCancelarPublicacao, postTitulo, postTexto, composerAddImage, postImagemRemover, postImagemInput]) campo.disabled = true;
-    btnPublicar.textContent = arquivoImagem ? "Preparando imagem…" : "Publicando…";
-    const imagem = arquivoImagem ? await comprimirImagem(arquivoImagem) : "";
+    for (const campo of [btnPublicar, btnCancelarPublicacao, postTitulo, postTexto, composerAddImage, postImagemInput]) campo.disabled = true;
+    renderizarFotosComposer();
+    const fotos = [];
+    for (const arquivo of arquivosImagem) {
+      btnPublicar.textContent = `Foto ${fotos.length+1}/${arquivosImagem.length}…`;
+      fotos.push(await comprimirImagem(arquivo, arquivosImagem.length > 1 ? 160000 : LIMITE_IMAGEM_DATA_URL));
+    }
+    if (auth.currentUser?.uid !== usuario.uid || criarPublicacao.hidden) throw new Error("Sessão alterada. Entre novamente.");
     btnPublicar.textContent = "Publicando…";
     await criarComMencoes(collection(db, "posts"), {
       uid: usuario.uid,
       autor: obterNomePerfilAtual(),
       titulo,
       texto,
-      imagem,
+      imagem: fotos[0] || "",
+      ...(fotos.length > 1 ? { imagens: fotos.slice(1) } : {}),
       criadoEm: serverTimestamp()
     }, { tipo: "post" });
     fecharCriacaoPublicacao();
@@ -1686,8 +1701,9 @@ formPublicacao.addEventListener("submit", async (event) => {
     const detalhe = erro?.message && !erro?.code ? erro.message : (erro.code || "erro");
     mostrarErroComposer(`Não foi possível publicar (${detalhe}). Tente novamente.`);
   } finally {
-    for (const campo of [btnPublicar, btnCancelarPublicacao, postTitulo, postTexto, composerAddImage, postImagemRemover, postImagemInput]) campo.disabled = false;
+    for (const campo of [btnPublicar, btnCancelarPublicacao, postTitulo, postTexto, composerAddImage, postImagemInput]) campo.disabled = false;
     btnPublicar.textContent = "Publicar";
+    renderizarFotosComposer();
   }
 });
 
@@ -1720,7 +1736,7 @@ function renderizarPostsPerfil(posts) {
     data.textContent = formatarData(post.criadoEm);
     const excerpt = document.createElement("span"); excerpt.className = "ig-tile-excerpt"; excerpt.textContent = post.texto || "";
     texto.append(titulo, excerpt, data);
-    if (post.imagem) { const img = document.createElement("img"); img.src = post.imagem; img.alt = ""; img.loading = "lazy"; botao.classList.add("ig-tile-image"); botao.append(img); }
+    if (post.imagem) { const img = document.createElement("img"); img.src = post.imagem; img.alt = ""; img.loading = "lazy"; botao.classList.add("ig-tile-image"); botao.append(img); marcarCarrosselPerfil(botao,post); }
     botao.setAttribute("aria-label", `Abrir publicação: ${post.titulo || "Publicação"}`);
     const seta = document.createElement("span");
     seta.textContent = "›"; seta.className = "ig-tile-arrow";
@@ -1995,7 +2011,7 @@ function reordenarCards() {
 
 function assinaturaPost(post) {
   // Compare referências/valores sem serializar imagens Base64 a cada atualização.
-  return [post.uid, post.autor, post.titulo, post.texto, post.imagem,
+  return [post.uid, post.autor, post.titulo, post.texto, post.imagem, ...fotosDoPost(post).slice(1),
     post.criadoEm?.toMillis?.() || 0, auth.currentUser?.uid || "", usuarioEhAdmin()];
 }
 
@@ -2070,6 +2086,49 @@ document.addEventListener("site:pagechange", event => {
   else { ultimoLinkPost = ""; fecharComentariosAtivos(); }
 });
 
+// A primeira foto permanece em imagem, mantendo compatibilidade com posts antigos.
+function fotosDoPost(post) {
+  return [post.imagem, ...(Array.isArray(post.imagens) ? post.imagens.slice(0,4) : [])].filter(src => typeof src === "string" && src.length > 0);
+}
+function marcarCarrosselPerfil(tile, post) {
+  if (fotosDoPost(post).length < 2) return;
+  const badge = document.createElement("span"); badge.className = "ig-gallery-badge";
+  badge.setAttribute("aria-label", `${fotosDoPost(post).length} fotos`);
+  badge.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="13" height="13" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M4 16V6a2 2 0 0 1 2-2h10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+  tile.append(badge);
+}
+function criarGaleriaPost(post) {
+  const fotos = fotosDoPost(post);
+  const miniatura = document.createElement("button"); miniatura.type = "button"; miniatura.className = "post-imagem-miniatura";
+  const img = document.createElement("img"); img.className = "post-imagem"; img.loading = "lazy"; img.decoding = "async"; img.draggable = false;
+  miniatura.append(img);
+  let indice = 0, inicio = null, ignorarCliqueAte = 0;
+  const atualizarFoto = () => {
+    img.src = fotos[indice]; img.alt = `Foto ${indice+1} de ${fotos.length}: ${post.titulo || "publicação"}`;
+    miniatura.setAttribute("aria-label", `Ampliar foto ${indice+1} de ${fotos.length}`);
+  };
+  atualizarFoto();
+  miniatura.addEventListener("click", () => { if (Date.now() >= ignorarCliqueAte) abrirImagemAmpliada(fotos[indice], img.alt); });
+  if (fotos.length === 1) return miniatura;
+  const galeria = document.createElement("div"); galeria.className = "ig-post-gallery"; galeria.setAttribute("role","group"); galeria.setAttribute("aria-label","Carrossel de fotos");
+  const palco = document.createElement("div"); palco.className = "ig-gallery-stage"; palco.append(miniatura);
+  const contador = document.createElement("span"); contador.className = "ig-gallery-counter"; contador.setAttribute("aria-live","polite");
+  const anterior = document.createElement("button"), proxima = document.createElement("button");
+  for (const [btn, cls, label, texto] of [[anterior,"prev","Foto anterior","‹"],[proxima,"next","Próxima foto","›"]]) { btn.type="button"; btn.className=`ig-gallery-arrow ${cls}`; btn.setAttribute("aria-label",label); btn.textContent=texto; }
+  const pontos = document.createElement("div"); pontos.className="ig-gallery-dots";
+  const botoes = fotos.map((_,i) => { const btn=document.createElement("button"); btn.type="button"; btn.setAttribute("aria-label",`Ver foto ${i+1}`); btn.addEventListener("click",()=>ir(i)); pontos.append(btn); return btn; });
+  function ir(n) {
+    indice=Math.max(0,Math.min(fotos.length-1,n)); atualizarFoto(); contador.textContent=`${indice+1}/${fotos.length}`;
+    anterior.disabled=indice===0; proxima.disabled=indice===fotos.length-1;
+    botoes.forEach((btn,i)=>btn.setAttribute("aria-current",i===indice?"true":"false"));
+  }
+  anterior.addEventListener("click",()=>ir(indice-1)); proxima.addEventListener("click",()=>ir(indice+1));
+  galeria.addEventListener("keydown",e=>{if(e.key==="ArrowLeft"||e.key==="ArrowRight"){e.preventDefault();ir(indice+(e.key==="ArrowLeft"?-1:1));}});
+  miniatura.addEventListener("touchstart",e=>{inicio=e.touches.length===1?{x:e.touches[0].clientX,y:e.touches[0].clientY}:null;},{passive:true});
+  miniatura.addEventListener("touchcancel",()=>{inicio=null;});
+  miniatura.addEventListener("touchend",e=>{if(!inicio)return;const t=e.changedTouches[0];const dx=t.clientX-inicio.x,dy=t.clientY-inicio.y;inicio=null;if(Math.abs(dx)>42 && Math.abs(dx)>Math.abs(dy)*1.25){ignorarCliqueAte=Date.now()+400;ir(indice+(dx<0?1:-1));}},{passive:true});
+  palco.append(contador,anterior,proxima); galeria.append(palco,pontos); ir(0); return galeria;
+}
 function criarCardPost(post) {
   const card = document.createElement("article");
   card.className = "post-comunidade ig-feed-post";
@@ -2233,24 +2292,7 @@ function criarCardPost(post) {
     });
     legenda.appendChild(expandir);
   }
-  if (post.imagem) {
-    const miniatura = document.createElement("button");
-    miniatura.type = "button";
-    miniatura.className = "post-imagem-miniatura";
-    miniatura.setAttribute("aria-label", "Ampliar imagem da publicação");
-    const imagemPost = document.createElement("img");
-    imagemPost.className = "post-imagem";
-    imagemPost.src = post.imagem;
-    imagemPost.alt = `Imagem da publicação: ${post.titulo || "publicação"}`;
-    imagemPost.loading = "lazy";
-    imagemPost.decoding = "async";
-    miniatura.appendChild(imagemPost);
-    miniatura.addEventListener("click", () => abrirImagemAmpliada(
-      post.imagem,
-      post.titulo || "Imagem da publicação"
-    ));
-    card.appendChild(miniatura);
-  }
+  if (post.imagem) card.appendChild(criarGaleriaPost(post));
 
   const acoes = document.createElement("div");
   acoes.className = "post-acoes";
@@ -2806,7 +2848,8 @@ async function carregarRespostasDoComentario(
   postId,
   comentarioId,
   elemento,
-  abrirFormularioResposta
+  abrirFormularioResposta,
+  atualizarBotaoRespostas = () => {}
 ) {
   const prefixoCurtidas = `${postId}:resposta:${comentarioId}:`;
   for (const [chave, cancelar] of unsubscribeCurtidasItens) if (chave.startsWith(prefixoCurtidas)) { cancelar(); unsubscribeCurtidasItens.delete(chave); }
@@ -2966,12 +3009,14 @@ async function carregarRespostasDoComentario(
             postId,
             comentarioId,
             elemento,
-            abrirFormularioResposta
+            abrirFormularioResposta,
+            atualizarBotaoRespostas
           )
         )
       );
       elemento.appendChild(caixa);
     });
+    atualizarBotaoRespostas(respostas.length);
   } catch (erro) {
     console.error("Erro ao carregar respostas:", erro);
     elemento.hidden = false;
@@ -3279,18 +3324,39 @@ async function carregarComentarios(postId, elemento) {
       verRespostas.type = "button";
       verRespostas.className = "comentario-ver-respostas";
       verRespostas.setAttribute("aria-expanded", "false");
-      const qtd = respostasPorComentario.get(chaveResposta(postId, item.id));
-      verRespostas.textContent = qtd ? `Ver ${qtd} resposta${qtd === 1 ? "" : "s"}` : "Ver respostas";
+      verRespostas.hidden = true;
       let respostasExpandidas = false;
+      let quantidadeRespostas = 0;
+      let versaoRespostas = 0;
+      const atualizarBotaoRespostas = quantidade => {
+        if (!bloco.isConnected || carregamentosComentarios.get(postId) !== versao) return;
+        quantidadeRespostas = quantidade;
+        verRespostas.hidden = quantidade === 0;
+        if (quantidade === 0) respostasExpandidas = false;
+        listaRespostas.hidden = !respostasExpandidas;
+        verRespostas.setAttribute("aria-expanded", String(respostasExpandidas));
+        verRespostas.textContent = respostasExpandidas ? "Ocultar respostas" :
+          `Ver ${quantidade} resposta${quantidade === 1 ? "" : "s"}`;
+      };
+      const consultarQuantidadeRespostas = async () => {
+        const consulta = ++versaoRespostas;
+        try {
+          const resultado = await getDocs(collection(db, "posts", postId, "comentarios", item.id, "respostas"));
+          if (consulta !== versaoRespostas || !bloco.isConnected || carregamentosComentarios.get(postId) !== versao) return;
+          respostasPorComentario.set(chaveResposta(postId, item.id), resultado.size);
+          atualizarBotaoRespostas(resultado.size);
+        } catch (erro) {
+          console.error("Erro ao verificar respostas do comentário:", erro);
+        }
+      };
       const carregarRespostasVisiveis = async () => {
+        ++versaoRespostas;
         respostasExpandidas = true;
         verRespostas.setAttribute("aria-expanded", "true");
         verRespostas.textContent = "Ocultar respostas";
         listaRespostas.hidden = false;
-        await carregarRespostasDoComentario(postId, item.id, listaRespostas, abrirFormularioResposta);
-        if (!respostasExpandidas) { listaRespostas.hidden = true; return; }
-        listaRespostas.hidden = false;
-        if (!listaRespostas.children.length && !listaRespostas.textContent.trim()) listaRespostas.textContent = "Nenhuma resposta ainda.";
+        await carregarRespostasDoComentario(postId, item.id, listaRespostas, abrirFormularioResposta, atualizarBotaoRespostas);
+        if (!respostasExpandidas) listaRespostas.hidden = true;
       };
       verRespostas.addEventListener("click", async () => {
         if (verRespostas.disabled) return;
@@ -3298,8 +3364,7 @@ async function carregarComentarios(postId, elemento) {
           respostasExpandidas = false;
           listaRespostas.hidden = true;
           verRespostas.setAttribute("aria-expanded", "false");
-          const n = respostasPorComentario.get(chaveResposta(postId, item.id)) || 0;
-          verRespostas.textContent = n ? `Ver ${n} resposta${n === 1 ? "" : "s"}` : "Ver respostas";
+          atualizarBotaoRespostas(quantidadeRespostas);
           const prefixo = `${postId}:resposta:${item.id}:`;
           for (const [chave, cancelar] of unsubscribeCurtidasItens) if (chave.startsWith(prefixo)) { cancelar(); unsubscribeCurtidasItens.delete(chave); }
         } else {
@@ -3362,6 +3427,7 @@ async function carregarComentarios(postId, elemento) {
       });
       bloco.append(caixa, formResposta, verRespostas, listaRespostas);
       elemento.appendChild(bloco);
+      void consultarQuantidadeRespostas();
     });
     ordenarComentariosVisiveis(elemento);
   } catch (erro) {
@@ -4685,7 +4751,7 @@ function publicProfileRender() {
     const titulo = document.createElement("h3"); titulo.textContent = post.titulo || "Publicação";
     const texto = document.createElement("p"); texto.textContent = post.texto || "";
     const copy = document.createElement("div"); copy.className = "ig-tile-copy"; copy.append(titulo,texto,meta);
-    if (post.imagem) { const img = document.createElement("img"); img.src = post.imagem; img.alt = ""; img.loading = "lazy"; link.classList.add("ig-tile-image"); link.append(img); }
+    if (post.imagem) { const img = document.createElement("img"); img.src = post.imagem; img.alt = ""; img.loading = "lazy"; link.classList.add("ig-tile-image"); link.append(img); marcarCarrosselPerfil(link,post); }
     link.append(copy); link.setAttribute("aria-label", `Abrir publicação: ${post.titulo || "Publicação"}`);
     const rodape = document.createElement("div"); rodape.className = "public-profile-post-footer";
     const info = document.createElement("small"); info.dataset.publicProfilePost = post.id;

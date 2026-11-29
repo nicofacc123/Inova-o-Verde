@@ -22,7 +22,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Montserrat:wght@700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=308be55620fe">
+  <link rel="stylesheet" href="style.css?v=c7ca4b0d6a98">
 
   <!-- SEO e compartilhamento -->
   <link rel="canonical" href="https://inovacaoverde.com.br/">
@@ -780,16 +780,16 @@
           <textarea id="post-texto" maxlength="1500" placeholder="O que você quer compartilhar?" aria-label="Conteúdo da publicação" required></textarea>
           <span id="contador-texto">0 / 1500</span>
         </div>
-        <div id="post-imagem-preview" class="composer-preview" hidden>
-          <img id="post-imagem-preview-img" alt="Prévia da imagem da publicação">
-          <button type="button" id="post-imagem-remover" class="composer-icon" aria-label="Remover foto" title="Remover foto"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+        <div id="post-imagem-preview" class="composer-preview composer-gallery" hidden>
+          <p id="post-imagem-contador" class="composer-gallery-caption"></p>
+          <div id="post-imagem-lista" class="composer-gallery-list"></div>
         </div>
         <p id="composer-error" class="composer-error" role="alert" hidden></p>
         <div class="composer-actions">
-          <input type="file" id="post-imagem" accept="image/jpeg,image/png,image/webp" hidden>
+          <input type="file" id="post-imagem" accept="image/jpeg,image/png,image/webp" multiple hidden>
           <button type="button" id="composer-add-image" class="composer-photo">
             <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m3 17 5-5 4 4 4-5 5 6"/></svg>
-            <span>Adicionar foto</span>
+            <span>Adicionar fotos</span>
           </button>
           <button type="submit" id="btn-publicar" class="btn-comunidade composer-publish">Publicar</button>
         </div>
@@ -1142,6 +1142,6 @@
   </dialog>
 
   <script src="script.js?v=6ec81173ef2f"></script>
-  <script type="module" src="community.js?v=cfa645bd88b1"></script>
+  <script type="module" src="community.js?v=25213cb40033"></script>
 </body>
 </html>
