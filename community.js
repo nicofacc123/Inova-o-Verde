@@ -2070,7 +2070,8 @@ document.addEventListener("site:pagechange", event => {
 
 function criarCardPost(post) {
   const card = document.createElement("article");
-  card.className = "post-comunidade";
+  card.className = "post-comunidade ig-feed-post";
+  card.classList.toggle("ig-feed-with-image", Boolean(post.imagem));
   card.id = `post-${post.id}`;
   card.dataset.postUid = post.uid || "";
   card.dataset.minhaReacao = "";
@@ -2211,9 +2212,11 @@ function criarCardPost(post) {
   const texto = document.createElement("div");
   texto.className = "post-texto";
   texto.textContent = post.texto || "";
-  card.append(cabecalho, titulo);
-
-  card.appendChild(texto);
+  const legenda = document.createElement("div");
+  legenda.className = "ig-feed-caption";
+  legenda.append(titulo, texto);
+  card.append(cabecalho);
+  if (!post.imagem) card.appendChild(legenda);
   if ((post.texto || "").length > 320 || (post.texto || "").split("\n").length > 6) {
     texto.classList.add("post-texto-recolhido");
     const expandir = document.createElement("button");
@@ -2226,7 +2229,7 @@ function criarCardPost(post) {
       expandir.textContent = recolhido ? "Ler mais" : "Ver menos";
       expandir.setAttribute("aria-expanded", String(!recolhido));
     });
-    card.appendChild(expandir);
+    legenda.appendChild(expandir);
   }
   if (post.imagem) {
     const miniatura = document.createElement("button");
@@ -2259,6 +2262,7 @@ function criarCardPost(post) {
   btnComentar.setAttribute("aria-haspopup", "dialog");
   const textoComentario = document.createElement("span");
   textoComentario.textContent = "Comentários";
+  textoComentario.className = "ig-feed-sr-only";
   const contadorComentarios = document.createElement("span");
   contadorComentarios.className = "comentarios-contador";
   contadorComentarios.textContent = String(stats.comentarios);
@@ -2268,7 +2272,7 @@ function criarCardPost(post) {
   compartilhar.className = "post-acao-icone post-compartilhar";
   compartilhar.setAttribute("aria-label", "Compartilhar publicação");
   compartilhar.title = "Compartilhar";
-  compartilhar.append(iconeFeed("share"));
+  compartilhar.append(iconeFeed("send"));
   compartilhar.addEventListener("click", () => compartilharPost(post));
   const salvar = document.createElement("button");
   salvar.type = "button";
@@ -2281,8 +2285,30 @@ function criarCardPost(post) {
     try { localStorage.setItem(chaveSalvos(), JSON.stringify([...salvos])); atualizarFiltrosFeed(); }
     catch { mostrarMensagem("Não foi possível salvar neste navegador.", "aviso"); }
   });
-  acoes.append(votacao.container, btnComentar, compartilhar, salvar);
-  card.appendChild(acoes);
+  // O voto negativo continua disponível, sem ocupar a barra principal.
+  votacao.baixo.classList.add("ig-feed-dislike");
+  const rotuloDescurtir = document.createElement("span");
+  rotuloDescurtir.textContent = "Não gostei";
+  rotuloDescurtir.className = "ig-feed-dislike-label";
+  votacao.baixo.insertBefore(rotuloDescurtir, votacao.contadorDislikes);
+  postMenu.prepend(votacao.baixo);
+  votacao.baixo.addEventListener("click", () => {
+    postMenu.hidden = true;
+    postMenuBotao.setAttribute("aria-expanded", "false");
+  });
+  acoes.append(votacao.cima, btnComentar, compartilhar, salvar);
+  const curtidas = document.createElement("p");
+  curtidas.className = "ig-feed-likes";
+  curtidas.textContent = `${stats.likes} ${stats.likes === 1 ? "curtida" : "curtidas"}`;
+  votacao.resumoCurtidas = curtidas;
+  const verComentarios = document.createElement("button");
+  verComentarios.type = "button";
+  verComentarios.className = "ig-feed-view-comments";
+  verComentarios.textContent = stats.comentarios ? `Ver ${stats.comentarios === 1 ? "1 comentário" : `todos os ${stats.comentarios} comentários`}` : "Adicionar um comentário…";
+  verComentarios.addEventListener("click", () => btnComentar.click());
+  card.append(acoes, curtidas);
+  if (post.imagem) card.appendChild(legenda);
+  card.appendChild(verComentarios);
   votacao.cima.addEventListener("click", () => registrarReacao(post.id, "like", card));
   votacao.baixo.addEventListener("click", () => registrarReacao(post.id, "dislike", card));
   observarReacoes(post.id, card, votacao);
@@ -2408,11 +2434,11 @@ function criarControleVotacao() {
   const cima = document.createElement("button");
   cima.type = "button";
   cima.className = "botao-voto voto-cima";
-  cima.setAttribute("aria-label", "Votar positivo");
+  cima.setAttribute("aria-label", "Curtir publicação");
   cima.setAttribute("aria-pressed", "false");
   const setaCima = document.createElement("span");
   setaCima.className = "icone-voto";
-  setaCima.append(iconeFeed("like"));
+  setaCima.append(iconeFeed("heart"));
   const contadorLikes = document.createElement("span");
   contadorLikes.className = "contador-voto contador-like";
   contadorLikes.textContent = "0";
@@ -2423,7 +2449,7 @@ function criarControleVotacao() {
   const baixo = document.createElement("button");
   baixo.type = "button";
   baixo.className = "botao-voto voto-baixo";
-  baixo.setAttribute("aria-label", "Votar negativo");
+  baixo.setAttribute("aria-label", "Não gostei da publicação");
   baixo.setAttribute("aria-pressed", "false");
   const setaBaixo = document.createElement("span");
   setaBaixo.className = "icone-voto";
@@ -2455,7 +2481,11 @@ function observarReacoes(postId, card, votacao) {
     stats.score = score;
     votacao.contadorLikes.textContent = String(likes);
     votacao.contadorDislikes.textContent = String(dislikes);
-    votacao.cima.title = `${likes} voto(s) positivo(s)`;
+    if (votacao.resumoCurtidas) votacao.resumoCurtidas.textContent = `${likes} ${likes === 1 ? "curtida" : "curtidas"}`;
+    votacao.cima.title = minhaReacao === "like" ? "Descurtir" : "Curtir";
+    votacao.cima.setAttribute("aria-label", minhaReacao === "like" ? "Descurtir publicação" : "Curtir publicação");
+    const rotulo = votacao.baixo.querySelector(".ig-feed-dislike-label");
+    if (rotulo) rotulo.textContent = minhaReacao === "dislike" ? "Remover voto negativo" : "Não gostei";
     votacao.baixo.title = `${dislikes} voto(s) negativo(s)`;
     card.dataset.likes = String(likes);
     card.dataset.score = String(score);
@@ -2480,6 +2510,8 @@ function aplicarContagemComentarios(postId, card, contador) {
   stats.comentarios = total;
   contador.textContent = String(total);
   contador.title = `${total} comentário(s), incluindo respostas`;
+  const verComentarios = card.querySelector(".ig-feed-view-comments");
+  if (verComentarios) verComentarios.textContent = total ? `Ver ${total === 1 ? "1 comentário" : `todos os ${total} comentários`}` : "Adicionar um comentário…";
   card.dataset.comentarios = String(total);
   agendarReordenacao();
 }
