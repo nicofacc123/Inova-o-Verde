@@ -99,7 +99,7 @@ function showPage(pageId, updateHash = true, scroll = true) {
   const navHeight = document.querySelector(".nav-shell")?.offsetHeight || 0;
   const scrollTarget = document.getElementById(requestedId) || target;
   const mobile = window.innerWidth <= MOBILE_MENU_BREAKPOINT;
-  const top = mobile && requestedId === pageId
+  const top = (pageId === "perfil-publico" || pageId === "perfil" || (mobile && requestedId === pageId))
     ? 0
     : scrollTarget.getBoundingClientRect().top + window.scrollY - navHeight - 16;
   const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches || window.innerWidth <= MOBILE_MENU_BREAKPOINT;

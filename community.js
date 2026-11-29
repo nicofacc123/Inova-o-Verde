@@ -1711,13 +1711,17 @@ function renderizarPostsPerfil(posts) {
     botao.type = "button";
     botao.className = "perfil-post-item";
     const texto = document.createElement("span");
+    texto.className = "ig-tile-copy";
     const titulo = document.createElement("strong");
     titulo.textContent = post.titulo || "Publicação";
     const data = document.createElement("small");
     data.textContent = formatarData(post.criadoEm);
-    texto.append(titulo, data);
+    const excerpt = document.createElement("span"); excerpt.className = "ig-tile-excerpt"; excerpt.textContent = post.texto || "";
+    texto.append(titulo, excerpt, data);
+    if (post.imagem) { const img = document.createElement("img"); img.src = post.imagem; img.alt = ""; img.loading = "lazy"; botao.classList.add("ig-tile-image"); botao.append(img); }
+    botao.setAttribute("aria-label", `Abrir publicação: ${post.titulo || "Publicação"}`);
     const seta = document.createElement("span");
-    seta.textContent = "›";
+    seta.textContent = "›"; seta.className = "ig-tile-arrow";
     seta.setAttribute("aria-hidden", "true");
     botao.append(texto, seta);
     botao.addEventListener("click", () => {
@@ -4612,7 +4616,7 @@ function publicProfileRender() {
   const posts = uid ? postsSalvos.filter(p => p.uid === uid) : [];
   if (!perfil && !posts.length) {
     publicProfileUid = ""; followSyncView();
-    pp("content").hidden = true; pp("status").hidden = false;
+    pp("content").hidden = true; pp("status").hidden = false; pp("toolbar-name").textContent = "Perfil público";
     pp("status").textContent = !publicProfileUsersReady || (!postsCarregados && !publicProfilePostsError) ? "Carregando perfil…" : publicProfileUsersError || publicProfilePostsError ? "Não foi possível carregar este perfil. Tente novamente mais tarde." : "Este perfil não está disponível.";
     return;
   }
@@ -4623,6 +4627,7 @@ function publicProfileRender() {
   pp("name").textContent = nome;
   const handle = obterUsernamePorUid(uid, "");
   pp("handle").textContent = handle ? `@${handle}` : "Membro da comunidade";
+  pp("toolbar-name").textContent = handle ? `@${handle}` : "Perfil público";
   aplicarAvatar(pp("avatar"), uid, nome);
   pp("verified").replaceChildren(); if (uidEhAdminPublico(uid)) pp("verified").append(criarSeloVerificado());
   const membro = perfil?.criadoEm?.toDate?.();
@@ -4642,8 +4647,9 @@ function publicProfileRender() {
     const meta = document.createElement("small"); meta.textContent = tempoRelativo(post.criadoEm);
     const titulo = document.createElement("h3"); titulo.textContent = post.titulo || "Publicação";
     const texto = document.createElement("p"); texto.textContent = post.texto || "";
-    link.append(meta,titulo,texto);
-    if (post.imagem) { const img = document.createElement("img"); img.src = post.imagem; img.alt = "Imagem da publicação"; img.loading = "lazy"; link.append(img); }
+    const copy = document.createElement("div"); copy.className = "ig-tile-copy"; copy.append(titulo,texto,meta);
+    if (post.imagem) { const img = document.createElement("img"); img.src = post.imagem; img.alt = ""; img.loading = "lazy"; link.classList.add("ig-tile-image"); link.append(img); }
+    link.append(copy); link.setAttribute("aria-label", `Abrir publicação: ${post.titulo || "Publicação"}`);
     const rodape = document.createElement("div"); rodape.className = "public-profile-post-footer";
     const info = document.createElement("small"); info.dataset.publicProfilePost = post.id;
     const ver = document.createElement("small"); ver.textContent = "Abrir publicação →"; rodape.append(info,ver); link.append(rodape);
@@ -4846,3 +4852,10 @@ document.getElementById("follow-dialog-close").addEventListener("click",()=>foll
 followDialog.addEventListener("click",e=>{if(e.target===followDialog){const r=followDialog.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)followDialog.close();}});
 document.addEventListener("site:pagechange",followSyncView);
 publicProfileRender(); followSyncView();
+
+// Configurações pessoais ficam recolhidas, sem expor informações no perfil público.
+const igAccountToggle = document.getElementById("ig-account-toggle");
+const igAccountDetails = document.getElementById("ig-account-details");
+function igSetAccount(open) { igAccountDetails.hidden = !open; igAccountToggle.setAttribute("aria-expanded", String(open)); }
+igAccountToggle.addEventListener("click", () => igSetAccount(igAccountDetails.hidden));
+document.addEventListener("site:pagechange", e => { if (e.detail.page !== "perfil") igSetAccount(false); });
