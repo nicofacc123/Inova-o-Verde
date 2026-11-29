@@ -5040,17 +5040,16 @@ body.comentarios-dialog-aberto { overflow: hidden !important; }
   #feed-comunidade .post-menu-botao { border-radius: 10px; color: var(--muted); }
   #feed-comunidade .post-comunidade h4 { font-size: 20px; line-height: 1.35; color: var(--ink); letter-spacing: -.025em; margin-bottom: 8px; }
   #feed-comunidade .post-texto { font-size: 15px; line-height: 1.65; overflow-wrap: anywhere; }
-  /* Mídia em uma moldura contínua, sem cortar fotos verticais ou panorâmicas. */
+  /* Prévia compacta no PC; a imagem completa continua acessível ao clicar. */
   #feed-comunidade .post-imagem-miniatura {
-    display: grid; place-items: center;
-    width: 100% !important; max-width: 100% !important;
-    margin: 16px 0 0 !important; padding: 0;
-    border: 1px solid var(--line); border-radius: 13px; background: var(--background);
+    display: block; width: fit-content !important; max-width: min(100%, 420px) !important;
+    margin: 14px 0 0 !important; padding: 0;
+    border: 0; border-radius: 12px; background: transparent;
   }
   #feed-comunidade .post-imagem {
-    width: 100% !important; height: auto !important; max-width: 100% !important;
-    max-height: 420px !important; aspect-ratio: auto !important; object-fit: contain !important;
-    margin: 0 !important; border: 0; border-radius: 12px; background: transparent;
+    width: auto !important; height: auto !important; max-width: 100% !important;
+    max-height: 280px !important; aspect-ratio: auto !important; object-fit: contain !important;
+    margin: 0 !important; border: 1px solid var(--line); border-radius: 12px; background: transparent;
   }
   #feed-comunidade .post-acoes { gap: 9px !important; margin-top: 16px !important; padding-top: 12px !important; flex-wrap: wrap; }
   #feed-comunidade .controle-votos { background: var(--background); border: 1px solid var(--line); padding: 3px; border-radius: 12px; gap: 2px; }
