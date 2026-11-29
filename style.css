@@ -5064,3 +5064,69 @@ body.comentarios-dialog-aberto { overflow: hidden !important; }
   #feed-comunidade .post-comunidade { padding: 17px; }
   #feed-comunidade .post-acoes { gap: 4px !important; }
 }
+
+/* Acesso à comunidade: janela nativa, sem formulário solto no feed. */
+body.auth-dialog-aberto { overflow: hidden !important; }
+.auth-dialog {
+  position: fixed;
+  inset: 0;
+  width: min(470px, calc(100% - 32px));
+  max-width: none;
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow-md);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.auth-dialog:not([open]) { display: none; }
+.auth-dialog::backdrop { background: rgba(9, 30, 20, .56); }
+.auth-dialog-header {
+  position: sticky; top: 0; z-index: 4;
+  display: flex; justify-content: space-between; align-items: center; gap: 12px;
+  padding: 12px 20px; background: var(--surface); border-bottom: 1px solid var(--line);
+}
+.auth-dialog-brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.auth-dialog-brand img { width: 35px; height: 35px; object-fit: contain; background: #158253; border-radius: 10px; padding: 4px; flex-shrink: 0; }
+.auth-dialog-brand h2 { font: 700 16px/1.35 "Inter", sans-serif; margin: 0; color: var(--ink); }
+.auth-dialog-close {
+  display: grid; place-items: center; width: 44px; height: 44px; flex: 0 0 44px;
+  padding: 0; border: 0; border-radius: 12px; background: var(--background); color: var(--ink); cursor: pointer;
+}
+.auth-dialog-close svg { width: 20px; height: 20px; }
+.auth-dialog .auth-card { border: 0; border-radius: 0 !important; box-shadow: none; padding: 20px 24px 24px !important; }
+.auth-dialog .auth-tabs { position: static; margin: 0 0 20px !important; }
+.auth-dialog .auth-kicker { display: none; }
+.auth-dialog .auth-card h3 { font-size: 26px; margin: 0 0 6px; }
+.auth-dialog .auth-card h3 + p { font-size: 14px; line-height: 1.5; margin: 0 0 16px; }
+.auth-dialog .auth-card form { gap: 7px; }
+.auth-dialog .auth-card label { font-size: 13px; margin-top: 5px; }
+.auth-dialog .auth-card input { min-width: 0; min-height: 44px; padding: 10px 12px; color: var(--ink); font-size: 16px; }
+.auth-dialog .auth-card input:focus { border-color: var(--green-600); }
+.auth-dialog .auth-card .btn-comunidade { margin-top: 8px; min-height: 44px; border-radius: 11px; }
+.auth-dialog .auth-switch { margin: 12px 0 0 !important; padding-top: 12px; font-size: 13px; }
+.auth-dialog .auth-form-erro:empty { display: none; }
+.auth-dialog .auth-form-erro { margin: 0; }
+.auth-dialog .auth-dialog-aviso { padding: 10px 12px; border-radius: 10px; margin: 0 0 12px; background: var(--green-100); color: var(--theme-accent, var(--green-900)); font-size: 13px; line-height: 1.4; }
+.auth-dialog[aria-busy="true"] button:disabled { opacity: .6; cursor: wait; }
+.auth-guest { padding: 18px; margin: 0 0 14px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); }
+.auth-guest strong { display: block; font-size: 15px; color: var(--ink); }
+.auth-guest p { margin: 7px 0 12px; color: var(--muted); font-size: 13px; line-height: 1.5; }
+.auth-guest-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.auth-guest-actions > button { flex: 1 1 auto; font: 650 13px/1.3 "Inter", sans-serif; min-height: 44px; padding: 10px; border-radius: 10px; cursor: pointer; }
+.auth-guest-login { background: var(--surface); border: 1px solid var(--line); color: var(--theme-accent, var(--green-800)); }
+@media (min-width: 861px) { .community-rail .auth-guest { margin: 0; } }
+@media (max-width: 860px) {
+  .auth-dialog { width: min(440px, calc(100% - 20px)); max-height: calc(100dvh - 20px); border-radius: 18px; }
+  .auth-dialog-header { padding: 9px 14px; }
+  .auth-dialog .auth-card { padding: 14px 16px 20px !important; }
+  .auth-dialog .auth-tabs { margin-bottom: 14px !important; }
+  .auth-dialog .auth-card h3 { font-size: 23px; }
+  .auth-dialog .auth-card h3 + p { margin-bottom: 10px; }
+  .auth-dialog .auth-switch { font-size: 12px; }
+}

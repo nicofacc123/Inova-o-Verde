@@ -782,6 +782,67 @@ function mostrarMensagem(texto, tipo = "sucesso", tempo = 5000) {
     }, tempo);
   }
 }
+// --- Janela de acesso à comunidade ---
+const authGuest = document.getElementById("auth-guest");
+const authDialogClose = document.getElementById("auth-dialog-close");
+const authDialogAviso = document.getElementById("auth-dialog-aviso");
+let authResolvido = false;
+let authEmEnvio = false;
+let authAutoExibido = false;
+
+function abrirJanelaAuth(modo = "cadastro", aviso = "") {
+  if (auth.currentUser || authEmEnvio) return;
+  authAutoExibido = true;
+  mostrarPainelAuth(modo);
+  authDialogAviso.textContent = aviso;
+  authDialogAviso.hidden = !aviso;
+  if (!areaAuth.open) {
+    fecharComentariosAtivos();
+    window.closeMobilePanels?.();
+    areaAuth.showModal();
+    document.body.classList.add("auth-dialog-aberto");
+    areaAuth.scrollTop = 0;
+    authDialogClose.focus({ preventScroll: true });
+  }
+}
+function fecharJanelaAuth(forcar = false) {
+  if (authEmEnvio && !forcar) return;
+  if (areaAuth.open) areaAuth.close();
+  document.body.classList.remove("auth-dialog-aberto");
+}
+function talvezAbrirJanelaAuth() {
+  if (!authResolvido || auth.currentUser || authEmEnvio || authAutoExibido) return;
+  if (document.body.dataset.activePage === "comunidade" && !location.hash.startsWith("#post-")) abrirJanelaAuth();
+}
+function definirEnvioAuth(ativo) {
+  authEmEnvio = ativo;
+  areaAuth.setAttribute("aria-busy", String(ativo));
+  areaAuth.querySelectorAll("button").forEach(botao => { botao.disabled = ativo; });
+  areaAuth.querySelectorAll("input").forEach(campo => { campo.readOnly = ativo; });
+  if (!ativo && auth.currentUser) fecharJanelaAuth(true);
+}
+authDialogClose.addEventListener("click", () => fecharJanelaAuth());
+areaAuth.addEventListener("cancel", event => { event.preventDefault(); fecharJanelaAuth(); });
+areaAuth.addEventListener("close", () => {
+  if (!areaAuth.open) {
+    document.body.classList.remove("auth-dialog-aberto");
+    // Não conserva senhas após fechar a janela.
+    document.getElementById("login-senha").value = "";
+    document.getElementById("cadastro-senha").value = "";
+  }
+});
+let authCliqueFora = false;
+areaAuth.addEventListener("pointerdown", event => { authCliqueFora = event.target === areaAuth; });
+areaAuth.addEventListener("click", event => {
+  if (authCliqueFora && event.target === areaAuth) fecharJanelaAuth();
+  authCliqueFora = false;
+});
+document.getElementById("auth-open-cadastro").addEventListener("click", () => abrirJanelaAuth("cadastro"));
+document.getElementById("auth-open-login").addEventListener("click", () => abrirJanelaAuth("login"));
+document.addEventListener("site:pagechange", event => {
+  if (event.detail.page === "comunidade") talvezAbrirJanelaAuth();
+  else fecharJanelaAuth(true);
+});
 function mostrarPainelAuth(modo) {
   const cadastro = modo === "cadastro";
   if (cadastroErro) cadastroErro.textContent = "";
@@ -800,6 +861,7 @@ document.getElementById("ir-cadastro").addEventListener("click", () => mostrarPa
 
 document.getElementById("form-cadastro").addEventListener("submit", async (event) => {
   event.preventDefault();
+  if (authEmEnvio) return;
   if (cadastroErro) cadastroErro.textContent = "";
   const nomePerfil = document.getElementById("cadastro-perfil-nome").value.trim();
   const username = document.getElementById("cadastro-nome").value.trim();
@@ -818,6 +880,7 @@ document.getElementById("form-cadastro").addEventListener("submit", async (event
     cadastroErro.textContent = "Esse nome de usuário está reservado.";
     return;
   }
+  definirEnvioAuth(true);
   try {
     const usernameExistente = await getDoc(doc(db, "usernames", usernameKey));
     if (usernameExistente.exists()) {
@@ -849,14 +912,18 @@ document.getElementById("form-cadastro").addEventListener("submit", async (event
       "auth/network-request-failed": "Falha de conexão. Verifique sua internet."
     };
     cadastroErro.textContent = mensagens[erro.code] || erro?.message || "Não foi possível criar a conta.";
+  } finally {
+    definirEnvioAuth(false);
   }
 });
 
 document.getElementById("form-login").addEventListener("submit", async (event) => {
   event.preventDefault();
+  if (authEmEnvio) return;
   if (loginErro) loginErro.textContent = "";
   const email = document.getElementById("login-email").value.trim();
   const senha = document.getElementById("login-senha").value;
+  definirEnvioAuth(true);
   try {
     const credencial = await signInWithEmailAndPassword(auth, email, senha);
     atualizarInterfaceUsuario(credencial.user);
@@ -868,6 +935,8 @@ document.getElementById("form-login").addEventListener("submit", async (event) =
     if (loginErro) {
       loginErro.textContent = "Usuário ou senha incorretos.";
     }
+  } finally {
+    definirEnvioAuth(false);
   }
 });
 
@@ -949,11 +1018,12 @@ document.addEventListener("click", event => {
 
 document.getElementById("btn-sair").addEventListener("click", async () => {
   await signOut(auth);
-  mostrarPainelAuth("cadastro");
   mostrarMensagem("Você saiu da sua conta.");
 });
 onAuthStateChanged(auth, async usuario => {
   await carregarPerfilAtual(usuario);
+  if ((auth.currentUser?.uid || null) !== (usuario?.uid || null)) return;
+  authResolvido = true;
   atualizarInterfaceUsuario(usuario);
   atualizarPainelAdmin(usuario);
   iniciarNotificacoes(usuario);
@@ -976,14 +1046,14 @@ function atualizarInterfaceUsuario(usuario) {
   if (comunidadeTopoAuth) {
     comunidadeTopoAuth.hidden = Boolean(usuario);
   }
+  authGuest.hidden = Boolean(usuario);
   if (!usuario) {
-    areaAuth.hidden = false;
     usuarioLogado.hidden = true;
     publicacaoLauncher.hidden = false;
     if (!criarPublicacao.hidden) fecharCriacaoPublicacao({ restaurarFoco: false });
-    mostrarPainelAuth("cadastro");
+    talvezAbrirJanelaAuth();
   } else {
-    areaAuth.hidden = true;
+    if (!authEmEnvio) fecharJanelaAuth(true);
     usuarioLogado.hidden = false;
     publicacaoLauncher.hidden = false;
     if (!criarPublicacao.hidden && composerOwner !== usuario.uid) fecharCriacaoPublicacao({ restaurarFoco: false });
@@ -1048,10 +1118,7 @@ function usuarioPodeInteragir() {
   const usuario = auth.currentUser;
   if (!usuario) {
     fecharComentariosAtivos();
-    mostrarPainelAuth("login");
-    areaAuth.hidden = false;
-    mostrarMensagem("Faça login para participar da comunidade.", "aviso");
-    areaAuth.scrollIntoView({ behavior: "smooth", block: "center" });
+    abrirJanelaAuth("login", "Faça login para participar da comunidade.");
     return false;
   }
   if (!perfilAtual?.usernameKey) {
@@ -1315,9 +1382,7 @@ postImagemInput.addEventListener("change", async () => {
 });
 perfilIrLogin?.addEventListener("click", () => {
   window.showPage?.("comunidade");
-  mostrarPainelAuth("login");
-  areaAuth.hidden = false;
-  areaAuth.scrollIntoView({ behavior: "smooth", block: "center" });
+  abrirJanelaAuth("login");
 });
 // --- Edição de perfil: rascunho separado dos dados persistidos ---
 function atualizarFotoEditor() {
@@ -1944,10 +2009,7 @@ function criarCardPost(post) {
       postMenu.hidden = true;
       postMenuBotao.setAttribute("aria-expanded", "false");
       if (!auth.currentUser) {
-        mostrarPainelAuth("login");
-        areaAuth.hidden = false;
-        mostrarMensagem("Faça login para denunciar uma publicação.", "aviso", 7000);
-        areaAuth.scrollIntoView({ behavior: "smooth", block: "center" });
+        abrirJanelaAuth("login", "Faça login para denunciar uma publicação.");
         return;
       }
       try {
@@ -2490,10 +2552,7 @@ function criarMenuResposta(postId, comentarioId, respostaId, respostaUid, recarr
       menuComentarioAberto = null;
       botao.setAttribute("aria-expanded", "false");
       if (!auth.currentUser) {
-        mostrarPainelAuth("login");
-        areaAuth.hidden = false;
-        mostrarMensagem("Faça login para denunciar uma resposta.", "aviso", 7000);
-        areaAuth.scrollIntoView({ behavior: "smooth", block: "center" });
+        abrirJanelaAuth("login", "Faça login para denunciar uma resposta.");
         return;
       }
       try {
@@ -2895,17 +2954,7 @@ async function carregarComentarios(postId, elemento) {
           menuBotao.setAttribute("aria-expanded", "false");
           if (!auth.currentUser) {
             fecharComentariosAtivos();
-            mostrarPainelAuth("login");
-            areaAuth.hidden = false;
-            mostrarMensagem(
-              "Faça login para denunciar um comentário.",
-              "aviso",
-              7000
-            );
-            areaAuth.scrollIntoView({
-              behavior: "smooth",
-              block: "center"
-            });
+            abrirJanelaAuth("login", "Faça login para denunciar um comentário.");
             return;
           }
           try {

@@ -20,7 +20,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Montserrat:wght@700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=54fb59414584">
+  <link rel="stylesheet" href="style.css?v=3e3b7ff68050">
 </head>
 <body>
 
@@ -532,87 +532,16 @@
 
       <div id="comunidade-mensagem" aria-live="polite"></div>
 
-      <div id="area-auth" class="auth-container">
-        <div class="auth-card auth-card-single">
-
-          <div class="auth-tabs" role="tablist" aria-label="Acesso à comunidade">
-            <button type="button" id="tab-cadastro" class="auth-tab ativo" role="tab" aria-selected="true">
-              Criar conta
-            </button>
-            <button type="button" id="tab-login" class="auth-tab" role="tab" aria-selected="false">
-              Entrar
-            </button>
-          </div>
-
-          <div id="painel-cadastro">
-            <span class="auth-kicker">FAÇA PARTE</span>
-            <h3>Criar conta</h3>
-            <p>Crie sua conta para publicar, comentar e avaliar ideias da comunidade.</p>
-
-            <form id="form-cadastro">
-              <label for="cadastro-perfil-nome">Nome do perfil</label>
-              <input
-                type="text"
-                id="cadastro-perfil-nome"
-                placeholder="Insira seu nome"
-                maxlength="40"
-                autocomplete="name"
-                required
-              >
-
-              <label for="cadastro-nome">Nome de usuário</label>
-              <div class="username-input-wrap">
-                <span aria-hidden="true">@</span>
-                <input
-                  type="text"
-                  id="cadastro-nome"
-                  placeholder="Insira o nome de usuário"
-                  minlength="3"
-                  maxlength="24"
-                  autocomplete="username"
-                  pattern="[a-z0-9._\-]{3,24}"
-                  required
-                >
-              </div>
-              <small class="auth-campo-ajuda">O @nome de usuário é único e deve ser em letras minúsculas.</small>
-
-              <label for="cadastro-email">E-mail</label>
-              <input type="email" id="cadastro-email" placeholder="Insira seu e-mail" autocomplete="email" required>
-
-              <label for="cadastro-senha">Senha</label>
-              <input type="password" id="cadastro-senha" placeholder="Insira sua senha" minlength="6" autocomplete="new-password" required>
-
-              <button type="submit" class="btn-comunidade">Criar conta</button>
-              <p id="cadastro-erro" class="auth-form-erro" role="alert" aria-live="polite"></p>
-            </form>
-
-            <p class="auth-switch">Já possui uma conta? <button type="button" class="auth-link" id="ir-login">Faça login</button></p>
-          </div>
-
-          <div id="painel-login" hidden>
-            <span class="auth-kicker">BEM-VINDO DE VOLTA</span>
-            <h3>Entrar</h3>
-            <p>Entre para continuar participando da comunidade.</p>
-
-            <form id="form-login">
-              <label for="login-email">E-mail</label>
-              <input type="email" id="login-email" placeholder="Insira seu e-mail" autocomplete="email" required>
-
-              <label for="login-senha">Senha</label>
-              <input type="password" id="login-senha" placeholder="Insira sua senha" autocomplete="current-password" required>
-
-              <button type="submit" class="btn-comunidade">Entrar</button>
-              <p id="login-erro" class="auth-form-erro" role="alert" aria-live="polite"></p>
-            </form>
-
-            <p class="auth-switch">Ainda não possui conta? <button type="button" class="auth-link" id="ir-cadastro">Crie sua conta</button></p>
-          </div>
-
-        </div>
-      </div>
-
       <div class="community-desktop-shell">
         <div class="community-rail">
+      <div id="auth-guest" class="auth-guest" hidden>
+        <strong>Participe da comunidade</strong>
+        <p>Entre ou crie uma conta para compartilhar suas ideias.</p>
+        <div class="auth-guest-actions">
+          <button type="button" id="auth-open-cadastro" class="btn-comunidade" aria-haspopup="dialog" aria-controls="area-auth">Criar conta</button>
+          <button type="button" id="auth-open-login" class="auth-guest-login" aria-haspopup="dialog" aria-controls="area-auth">Entrar</button>
+        </div>
+      </div>
       <div id="usuario-logado" class="usuario-logado" hidden>
         <div>
           <small>Você está conectado como</small>
@@ -1039,6 +968,90 @@
     </section>
   </div>
 
+  <dialog id="area-auth" class="auth-dialog" aria-labelledby="auth-dialog-title">
+        <header class="auth-dialog-header">
+          <div class="auth-dialog-brand"><img src="imagens/logo.png" alt="" decoding="async"><h2 id="auth-dialog-title">Acesse a comunidade</h2></div>
+          <button type="button" class="auth-dialog-close" id="auth-dialog-close" aria-label="Fechar janela" autofocus><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+        </header>
+        <div class="auth-card auth-card-single">
+
+          <p id="auth-dialog-aviso" class="auth-dialog-aviso" role="status" hidden></p>
+          <div class="auth-tabs" role="tablist" aria-label="Acesso à comunidade">
+            <button type="button" id="tab-cadastro" class="auth-tab ativo" role="tab" aria-selected="true" aria-controls="painel-cadastro">
+              Criar conta
+            </button>
+            <button type="button" id="tab-login" class="auth-tab" role="tab" aria-selected="false" aria-controls="painel-login">
+              Entrar
+            </button>
+          </div>
+
+          <div id="painel-cadastro" role="tabpanel" aria-labelledby="tab-cadastro">
+            <span class="auth-kicker">FAÇA PARTE</span>
+            <h3>Criar conta</h3>
+            <p>Crie sua conta para publicar, comentar e avaliar ideias da comunidade.</p>
+
+            <form id="form-cadastro">
+              <label for="cadastro-perfil-nome">Nome do perfil</label>
+              <input
+                type="text"
+                id="cadastro-perfil-nome"
+                placeholder="Insira seu nome"
+                maxlength="40"
+                autocomplete="name"
+                required
+              >
+
+              <label for="cadastro-nome">Nome de usuário</label>
+              <div class="username-input-wrap">
+                <span aria-hidden="true">@</span>
+                <input
+                  type="text"
+                  id="cadastro-nome"
+                  placeholder="Insira o nome de usuário"
+                  minlength="3"
+                  maxlength="24"
+                  autocomplete="username"
+                  pattern="[a-z0-9._\-]{3,24}"
+                  required
+                >
+              </div>
+              <small class="auth-campo-ajuda">O @nome de usuário é único e deve ser em letras minúsculas.</small>
+
+              <label for="cadastro-email">E-mail</label>
+              <input type="email" id="cadastro-email" placeholder="Insira seu e-mail" autocomplete="email" required>
+
+              <label for="cadastro-senha">Senha</label>
+              <input type="password" id="cadastro-senha" placeholder="Insira sua senha" minlength="6" autocomplete="new-password" required>
+
+              <button type="submit" class="btn-comunidade">Criar conta</button>
+              <p id="cadastro-erro" class="auth-form-erro" role="alert" aria-live="polite"></p>
+            </form>
+
+            <p class="auth-switch">Já possui uma conta? <button type="button" class="auth-link" id="ir-login">Faça login</button></p>
+          </div>
+
+          <div id="painel-login" role="tabpanel" aria-labelledby="tab-login" hidden>
+            <span class="auth-kicker">BEM-VINDO DE VOLTA</span>
+            <h3>Entrar</h3>
+            <p>Entre para continuar participando da comunidade.</p>
+
+            <form id="form-login">
+              <label for="login-email">E-mail</label>
+              <input type="email" id="login-email" placeholder="Insira seu e-mail" autocomplete="email" required>
+
+              <label for="login-senha">Senha</label>
+              <input type="password" id="login-senha" placeholder="Insira sua senha" autocomplete="current-password" required>
+
+              <button type="submit" class="btn-comunidade">Entrar</button>
+              <p id="login-erro" class="auth-form-erro" role="alert" aria-live="polite"></p>
+            </form>
+
+            <p class="auth-switch">Ainda não possui conta? <button type="button" class="auth-link" id="ir-cadastro">Crie sua conta</button></p>
+          </div>
+
+        </div>
+      </dialog>
+
   <dialog id="perfil-editor" class="perfil-editor" aria-labelledby="perfil-editor-titulo">
     <header class="perfil-editor-cabecalho">
       <h2 id="perfil-editor-titulo">Editar perfil</h2>
@@ -1065,6 +1078,6 @@
   </dialog>
 
   <script src="script.js?v=fa354d3cd6f7"></script>
-  <script type="module" src="community.js?v=9e85251a97e7"></script>
+  <script type="module" src="community.js?v=43f5ae407af6"></script>
 </body>
 </html>
