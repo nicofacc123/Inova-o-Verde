@@ -22,7 +22,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Montserrat:wght@700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=9858fc4e9cb4">
+  <link rel="stylesheet" href="style.css?v=4e89007d809e">
 
   <!-- SEO e compartilhamento -->
   <link rel="canonical" href="https://inovacaoverde.com.br/">
@@ -1100,6 +1100,7 @@
           </div>
 
           <div id="painel-login" role="tabpanel" aria-labelledby="tab-login" hidden>
+            <div id="login-conteudo">
             <span class="auth-kicker">BEM-VINDO DE VOLTA</span>
             <h3>Entrar</h3>
             <p>Entre para continuar participando da comunidade.</p>
@@ -1111,11 +1112,28 @@
               <label for="login-senha">Senha</label>
               <input type="password" id="login-senha" placeholder="Insira sua senha" autocomplete="current-password" required>
 
+              <button type="button" class="auth-link auth-recuperar-link" id="login-recuperar">Esqueceu sua senha?</button>
               <button type="submit" class="btn-comunidade">Entrar</button>
               <p id="login-erro" class="auth-form-erro" role="alert" aria-live="polite"></p>
             </form>
 
             <p class="auth-switch">Ainda não possui conta? <button type="button" class="auth-link" id="ir-cadastro">Crie sua conta</button></p>
+            </div>
+            <section id="login-recuperacao" class="auth-recuperacao" aria-labelledby="recuperacao-titulo" hidden>
+              <div class="auth-recuperacao-icone" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4m-4 4v2"/></svg></div>
+              <h3 id="recuperacao-titulo">Recuperar senha</h3>
+              <p id="recuperacao-descricao">Informe o e-mail cadastrado para receber um link de redefinição de senha.</p>
+              <form id="form-recuperacao">
+                <label for="recuperacao-email">E-mail</label>
+                <input type="email" id="recuperacao-email" autocomplete="email" placeholder="Seu e-mail" required>
+                <button type="submit" id="recuperacao-enviar" class="btn-comunidade">Enviar link de recuperação</button>
+                <p id="recuperacao-erro" class="auth-form-erro" role="alert"></p>
+              </form>
+              <div id="recuperacao-confirmacao" role="status" tabindex="-1" hidden>
+                <p>Se houver uma conta vinculada a esse e-mail, você receberá um link para redefinir sua senha. Confira também a caixa de spam.</p>
+              </div>
+              <p class="auth-switch"><button type="button" class="auth-link" id="recuperacao-voltar">Voltar ao login</button></p>
+            </section>
           </div>
 
         </div>
@@ -1147,6 +1165,6 @@
   </dialog>
 
   <script src="script.js?v=b00c06d38960"></script>
-  <script type="module" src="community.js?v=2d4f4195186c"></script>
+  <script type="module" src="community.js?v=660cf577adf0"></script>
 </body>
 </html>

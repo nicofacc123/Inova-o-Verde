@@ -4,6 +4,7 @@ import {
   getAuth,
   createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
+  sendPasswordResetEmail,
   signOut,
   onAuthStateChanged,
   updateProfile,
@@ -803,6 +804,33 @@ const authDialogAviso = document.getElementById("auth-dialog-aviso");
 let authResolvido = false;
 let authEmEnvio = false;
 let authAutoExibido = false;
+const loginConteudo = document.getElementById("login-conteudo");
+const recuperacaoPainel = document.getElementById("login-recuperacao");
+const recuperacaoForm = document.getElementById("form-recuperacao");
+const recuperacaoEmail = document.getElementById("recuperacao-email");
+const recuperacaoErro = document.getElementById("recuperacao-erro");
+const recuperacaoEnviar = document.getElementById("recuperacao-enviar");
+const recuperacaoTitulo = document.getElementById("recuperacao-titulo");
+const recuperacaoDescricao = document.getElementById("recuperacao-descricao");
+const recuperacaoConfirmacao = document.getElementById("recuperacao-confirmacao");
+function reiniciarRecuperacao() {
+  loginConteudo.hidden = false;
+  recuperacaoPainel.hidden = true;
+  recuperacaoForm.hidden = false;
+  recuperacaoDescricao.hidden = false;
+  recuperacaoConfirmacao.hidden = true;
+  recuperacaoTitulo.textContent = "Recuperar senha";
+  recuperacaoErro.textContent = "";
+  recuperacaoEmail.value = "";
+}
+function mostrarConfirmacaoRecuperacao() {
+  recuperacaoTitulo.textContent = "Confira seu e-mail";
+  recuperacaoDescricao.hidden = true;
+  recuperacaoForm.hidden = true;
+  recuperacaoConfirmacao.hidden = false;
+  recuperacaoConfirmacao.focus({ preventScroll: true });
+}
+
 
 // Ajusta apenas a janela de acesso à área visível acima do teclado móvel.
 const authMobile = window.matchMedia("(max-width: 860px)");
@@ -930,6 +958,7 @@ areaAuth.addEventListener("close", () => {
     document.getElementById("login-senha").value = "";
     cadastroSenha.value = "";
     mostrarEtapaCadastro(1, false);
+    reiniciarRecuperacao();
   }
 });
 let authCliqueFora = false;
@@ -945,6 +974,7 @@ document.addEventListener("site:pagechange", event => {
   else fecharJanelaAuth(true);
 });
 function mostrarPainelAuth(modo) {
+  reiniciarRecuperacao();
   const cadastro = modo === "cadastro";
   if (cadastroErro) cadastroErro.textContent = "";
   if (loginErro) loginErro.textContent = "";
@@ -960,6 +990,54 @@ tabCadastro.addEventListener("click", () => mostrarPainelAuth("cadastro"));
 tabLogin.addEventListener("click", () => mostrarPainelAuth("login"));
 document.getElementById("ir-login").addEventListener("click", () => mostrarPainelAuth("login"));
 document.getElementById("ir-cadastro").addEventListener("click", () => mostrarPainelAuth("cadastro"));
+
+document.getElementById("login-recuperar").addEventListener("click", () => {
+  if (authEmEnvio) return;
+  reiniciarRecuperacao();
+  recuperacaoEmail.value = document.getElementById("login-email").value.trim();
+  document.getElementById("login-senha").value = "";
+  loginErro.textContent = "";
+  loginConteudo.hidden = true;
+  recuperacaoPainel.hidden = false;
+  areaAuth.scrollTop = 0;
+  recuperacaoEmail.focus({ preventScroll: true });
+  agendarViewportAuth();
+});
+document.getElementById("recuperacao-voltar").addEventListener("click", () => {
+  if (authEmEnvio) return;
+  const email = recuperacaoEmail.value.trim();
+  mostrarPainelAuth("login");
+  document.getElementById("login-email").value = email;
+  document.getElementById("login-email").focus({ preventScroll: true });
+});
+recuperacaoEmail.addEventListener("input", () => { recuperacaoErro.textContent = ""; });
+recuperacaoForm.addEventListener("submit", async event => {
+  event.preventDefault();
+  if (authEmEnvio || recuperacaoPainel.hidden || !recuperacaoForm.reportValidity()) return;
+  const email = recuperacaoEmail.value.trim();
+  recuperacaoErro.textContent = "";
+  definirEnvioAuth(true);
+  recuperacaoEnviar.textContent = "Enviando…";
+  try {
+    await sendPasswordResetEmail(auth, email);
+    if (areaAuth.open && !recuperacaoPainel.hidden) mostrarConfirmacaoRecuperacao();
+  } catch (erro) {
+    if (!areaAuth.open || recuperacaoPainel.hidden) return;
+    if (erro.code === "auth/user-not-found") {
+      mostrarConfirmacaoRecuperacao();
+    } else {
+      const mensagens = {
+        "auth/invalid-email": "Informe um e-mail válido.",
+        "auth/too-many-requests": "Muitas tentativas. Tente novamente mais tarde.",
+        "auth/network-request-failed": "Verifique sua conexão e tente novamente."
+      };
+      recuperacaoErro.textContent = mensagens[erro.code] || "Não foi possível solicitar a recuperação. Tente novamente mais tarde.";
+    }
+  } finally {
+    recuperacaoEnviar.textContent = "Enviar link de recuperação";
+    definirEnvioAuth(false);
+  }
+});
 
 formCadastro.addEventListener("submit", async (event) => {
   event.preventDefault();

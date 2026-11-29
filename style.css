@@ -5574,3 +5574,11 @@ button.ig-count{cursor:pointer}button.ig-count:disabled{cursor:default}button.ig
 .iv-search-dialog [hidden]{display:none!important}
 .iv-search-dialog button:focus-visible{outline:2px solid var(--green-600);outline-offset:2px}
 @media(max-width:860px){.iv-search-dialog{position:fixed;inset:0 0 auto;width:100%;max-width:none;height:var(--iv-search-height,100dvh);max-height:100dvh;margin:0;border:0;border-radius:0;box-shadow:none;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)}.iv-search-head{padding:8px 12px 2px}.iv-search-scroll{padding:6px 14px 16px}#iv-search-form{margin:6px 14px 0}.iv-search-tabs button{font-size:12px}}
+
+
+/* Recuperação de senha — integrada ao acesso à comunidade. */
+.auth-dialog .auth-recuperar-link { align-self: flex-end; font-size: 13px; min-height: 32px; padding: 4px 0; }
+.auth-dialog .auth-recuperacao-icone { display: grid; place-items: center; width: 48px; height: 48px; margin: 0 0 12px; border: 1px solid var(--line); border-radius: 15px; background: var(--background); color: var(--theme-accent, var(--green-700)); }
+.auth-recuperacao-icone svg { width: 25px; height: 25px; }
+#recuperacao-confirmacao { padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; color: var(--ink); background: var(--background); }
+#recuperacao-confirmacao p { margin: 0; font-size: 14px; line-height: 1.6; }
