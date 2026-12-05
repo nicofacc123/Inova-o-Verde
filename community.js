@@ -731,6 +731,7 @@ function criarBotaoCurtirItem() {
   icone.append(iconeFeed("heart"));
   const texto = document.createElement("span");
   texto.textContent = "Curtir";
+  texto.className = "comentarios-curtir-label";
   const contador = document.createElement("span");
   contador.className = "curtida-contador";
   contador.textContent = "0";
@@ -1922,6 +1923,22 @@ function tempoRelativo(timestamp) {
   return timestamp.toDate().toLocaleDateString("pt-BR");
 }
 let dialogComentarios = null;
+// Mantém o compositor visível quando o teclado ocupa parte da tela.
+function ajustarViewportComentarios() {
+  const dialog = dialogComentarios;
+  if (!dialog?.open) return;
+  const viewport = window.visualViewport;
+  const altura = viewport?.height || window.innerHeight;
+  const base = document.documentElement.clientHeight;
+  const escalaNormal = !viewport || Math.abs(viewport.scale - 1) < .01;
+  const teclado = escalaNormal && base - altura > 100;
+  dialog.style.setProperty("--comments-vh", `${Math.floor(altura)}px`);
+  dialog.style.setProperty("--comments-bottom", `${escalaNormal ? Math.max(0, base - altura - (viewport?.offsetTop || 0)) : 0}px`);
+  dialog.classList.toggle("comments-keyboard", teclado);
+}
+window.visualViewport?.addEventListener("resize", ajustarViewportComentarios, {passive:true});
+window.visualViewport?.addEventListener("scroll", ajustarViewportComentarios, {passive:true});
+window.addEventListener("resize", ajustarViewportComentarios, {passive:true});
 function fecharComentariosAtivos() {
   if (dialogComentarios?.open) dialogComentarios.close();
 }
@@ -2548,7 +2565,15 @@ function criarCardPost(post) {
   fechar.setAttribute("aria-label", "Fechar comentários");
   fechar.append(iconeFeed("close"));
   fechar.addEventListener("click", () => areaComentarios.close());
-  topo.append(cabecalhoComentarios, fechar);
+  fechar.classList.add("comentarios-fechar");
+  fechar.autofocus = true;
+  const simboloComentarios = document.createElement("span");
+  simboloComentarios.className = "comentarios-header-icon";
+  simboloComentarios.append(iconeFeed("comment"));
+  topo.append(simboloComentarios, cabecalhoComentarios, fechar);
+  const puxador = document.createElement("div");
+  puxador.className = "comentarios-puxador";
+  puxador.setAttribute("aria-hidden", "true");
   const ordem = document.createElement("select");
   ordem.className = "comentarios-ordem";
   ordem.setAttribute("aria-label", "Ordenar comentários");
@@ -2559,12 +2584,18 @@ function criarCardPost(post) {
   lista.className = "lista-comentarios";
   lista.dataset.ordem = "recentes";
   ordem.addEventListener("change", () => { lista.dataset.ordem = ordem.value; ordenarComentariosVisiveis(lista); });
-  areaComentarios.append(topo, ordem, lista);
+  const ferramentas = document.createElement("div");
+  ferramentas.className = "comentarios-ferramentas";
+  ferramentas.hidden = true;
+  ferramentas.append(ordem);
+  lista.setAttribute("aria-live", "polite");
+  areaComentarios.append(puxador, topo, ferramentas, lista);
   btnComentar.addEventListener("click", async () => {
     if (areaComentarios.open) return;
     fecharComentariosAtivos();
     areaComentarios.showModal();
     dialogComentarios = areaComentarios;
+    ajustarViewportComentarios();
     document.body.classList.add("comentarios-dialog-aberto");
     btnComentar.setAttribute("aria-expanded", "true");
     comentariosAbertos.set(post.id, lista);
@@ -2598,7 +2629,19 @@ function criarCardPost(post) {
     botao.append(iconeFeed("send"));
     botao.setAttribute("aria-label", "Enviar comentário");
     input.setAttribute("aria-label", "Escreva um comentário");
-    formulario.append(input, botao);
+    const avatarAtual = document.createElement("div");
+    avatarAtual.className = "comentarios-composer-avatar";
+    avatarAtual.setAttribute("aria-hidden", "true");
+    aplicarAvatar(avatarAtual, auth.currentUser.uid, obterNomePerfilAtual());
+    const campo = document.createElement("div");
+    campo.className = "comentarios-composer-campo";
+    campo.append(input, botao);
+    formulario.append(avatarAtual, campo);
+    const atualizarEnvio = () => {
+      botao.classList.toggle("sem-texto", !input.value.trim());
+    };
+    input.addEventListener("input", atualizarEnvio);
+    atualizarEnvio();
     const sugestoes = instalarMencoes(input);
     areaComentarios.appendChild(sugestoes);
     formulario.addEventListener("submit", async event => {
@@ -2619,6 +2662,7 @@ function criarCardPost(post) {
           }, { tipo: "comentario", postId: post.id }
         );
         input.value = "";
+        atualizarEnvio();
         await criarNotificacao({
           destinatarioUid: post.uid || "",
           tipo: "comentario_post",
@@ -2640,7 +2684,13 @@ function criarCardPost(post) {
   } else {
     const aviso = document.createElement("p");
     aviso.className = "comentario-bloqueado";
-    aviso.textContent = "Faça login para comentar.";
+    aviso.textContent = "Entre na sua conta para participar da conversa.";
+    const entrar = document.createElement("button");
+    entrar.type = "button";
+    entrar.className = "comentarios-entrar";
+    entrar.textContent = "Entrar";
+    entrar.addEventListener("click", () => { areaComentarios.close(); abrirJanelaAuth("login"); });
+    aviso.append(entrar);
     areaComentarios.appendChild(aviso);
   }
   card.appendChild(areaComentarios);
@@ -3208,12 +3258,43 @@ function ordenarComentariosVisiveis(lista) {
   });
   blocos.forEach((bloco, i) => { if (lista.children[i] !== bloco) lista.insertBefore(bloco, lista.children[i] || null); });
 }
+function exibirEstadoComentarios(elemento, estado, tentarNovamente) {
+  const painel = document.createElement("div");
+  painel.className = `comentarios-estado comentarios-estado-${estado}`;
+  if (estado === "loading") {
+    const spinner = document.createElement("span");
+    spinner.className = "comentarios-spinner";
+    spinner.setAttribute("aria-hidden", "true");
+    painel.append(spinner);
+  } else {
+    const arte = document.createElement("div");
+    arte.className = "comentarios-estado-arte";
+    arte.setAttribute("aria-hidden", "true");
+    arte.innerHTML = `<svg viewBox="0 0 100 80" fill="none"><path d="M56 32c17-9 37 2 37 18 0 8-4 13-7 16l3 9-13-5c-16 5-32-4-32-17" fill="currentColor" opacity=".17"/><path d="M16 55C8 48 6 39 9 30 14 12 31 7 47 9c20 2 31 14 31 29 0 17-15 29-34 29-6 0-11-1-16-3L14 70l3-15Z" fill="currentColor" fill-opacity=".07" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round"/><g fill="currentColor"><circle cx="30" cy="38" r="2.8"/><circle cx="44" cy="38" r="2.8"/><circle cx="58" cy="38" r="2.8"/></g></svg>`;
+    painel.append(arte);
+  }
+  const titulo = document.createElement("strong");
+  titulo.textContent = estado === "empty" ? "Nenhum comentário ainda" : estado === "loading" ? "Carregando comentários…" : "Não foi possível carregar";
+  painel.append(titulo);
+  if (estado !== "loading") {
+    const detalhe = document.createElement("p");
+    detalhe.textContent = estado === "empty" ? "Seja o primeiro a comentar esta publicação." : "Confira sua conexão e tente novamente.";
+    painel.append(detalhe);
+  }
+  if (tentarNovamente) {
+    const botao = document.createElement("button"); botao.type = "button"; botao.textContent = "Tentar novamente";
+    botao.addEventListener("click", tentarNovamente); painel.append(botao);
+  }
+  elemento.replaceChildren(painel);
+}
 async function carregarComentarios(postId, elemento) {
   if (!elemento.isConnected || !comentariosAbertos.has(postId)) return;
   const versao = Symbol("comentarios");
   carregamentosComentarios.set(postId, versao);
   limparListenersCurtidasDoPost(postId);
-  elemento.textContent = "Carregando comentários...";
+  const ferramentas = elemento.closest(".dialog-comentarios")?.querySelector(".comentarios-ferramentas");
+  if (ferramentas) ferramentas.hidden = true;
+  exibirEstadoComentarios(elemento, "loading");
   try {
     const resultado = await getDocs(
       collection(db, "posts", postId, "comentarios")
@@ -3230,12 +3311,10 @@ async function carregarComentarios(postId, elemento) {
     });
     elemento.replaceChildren();
     if (itens.length === 0) {
-      const vazio = document.createElement("span");
-      vazio.className = "comentarios-vazio";
-      vazio.textContent = "Nenhum comentário ainda.";
-      elemento.appendChild(vazio);
+      exibirEstadoComentarios(elemento, "empty");
       return;
     }
+    if (ferramentas) ferramentas.hidden = false;
     const usuarioAtual = auth.currentUser;
     const ehAdminAtual = usuarioEhAdmin(usuarioAtual);
     const uidAtual = String(usuarioAtual?.uid || "");
@@ -3441,11 +3520,13 @@ async function carregarComentarios(postId, elemento) {
       inputResposta.required = true;
       const enviar = document.createElement("button");
       enviar.type = "submit";
-      enviar.textContent = "Responder";
+      enviar.setAttribute("aria-label", "Enviar resposta");
+      enviar.append(iconeFeed("send"));
       const cancelar = document.createElement("button");
       cancelar.type = "button";
       cancelar.className = "btn-cancelar-resposta";
-      cancelar.textContent = "Cancelar";
+      cancelar.setAttribute("aria-label", "Cancelar resposta");
+      cancelar.append(iconeFeed("close"));
       linhaResposta.append(inputResposta, enviar, cancelar);
       formResposta.append(alvo, linhaResposta, instalarMencoes(inputResposta));
       let alvoRespostaUid = comentario.uid || "";
@@ -3607,7 +3688,8 @@ async function carregarComentarios(postId, elemento) {
     ordenarComentariosVisiveis(elemento);
   } catch (erro) {
     console.error("Erro ao carregar comentários:", erro);
-    elemento.textContent = "Erro ao carregar comentários.";
+    if (carregamentosComentarios.get(postId) !== versao) return;
+    exibirEstadoComentarios(elemento, "error", () => carregarComentarios(postId, elemento));
   }
 }
 
