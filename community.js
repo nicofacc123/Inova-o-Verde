@@ -25,7 +25,9 @@ import {
   deleteDoc,
   runTransaction,
   where,
-  writeBatch
+  writeBatch,
+  limit,
+  startAfter
 } from "https://www.gstatic.com/firebasejs/12.18.0/firebase-firestore.js";
 
 // --- Configuração do Firebase ---
@@ -138,16 +140,13 @@ function ivProfileLinkValue(value) {
   if (!text || text.length > 200 || /\s/.test(text)) return '';
   try { const url = new URL(text); return url.protocol === 'https:' && url.hostname && !url.username && !url.password ? url.href : ''; } catch { return ''; }
 }
-function ivInterests(value) { return [...new Set(String(value || '').split(',').map(s=>s.trim()).filter(Boolean))].slice(0,5); }
 function ivRenderDetails(prefix, perfil) {
   const el = ivField(`iv-${prefix}-details`); if (!el) return;
-  const bio = el.querySelector('.iv-profile-bio'), interests = el.querySelector('.iv-profile-interests'), link = el.querySelector('.iv-profile-link');
+  const bio = el.querySelector('.iv-profile-bio'), link = el.querySelector('.iv-profile-link');
   bio.textContent = String(perfil?.bio || '').slice(0,150); bio.hidden = !bio.textContent;
-  interests.replaceChildren(); for (const text of ivInterests(perfil?.interesses)) { const tag = document.createElement('span'); tag.textContent = text; interests.append(tag); }
-  interests.hidden = !interests.childElementCount;
   const url = ivProfileLinkValue(perfil?.link); link.hidden = !url; link.removeAttribute('href'); link.textContent = '';
   if (url) { link.href = url; link.textContent = url.replace(/^https:\/\//,'').replace(/\/$/,''); }
-  el.hidden = bio.hidden && interests.hidden && link.hidden;
+  el.hidden = bio.hidden && link.hidden;
 }
 function ivCoverImage(el, data) {
   if (!el) return;
@@ -171,14 +170,18 @@ function ivShowCover(prefix, uid, version) {
   el.dataset.coverKey = key; ivCoverImage(el,'');
   if (version) ivFetchCover(uid,version).then(data=>{ if(el.dataset.coverKey === key) ivCoverImage(el,data); });
 }
-function ivProfileSaveState() { btnSalvarPerfil.disabled = perfilSalvando || perfilFotoProcessando || ivCoverBusy; }
+function ivProfileSaveState() { const busy = perfilSalvando || perfilFotoProcessando || ivCoverBusy; btnSalvarPerfil.disabled = busy; ivField('iv-editor-mobile-save').disabled = busy; ivField('iv-editor-mobile-save').textContent = perfilSalvando ? 'Salvando…' : 'Salvar'; }
+function ivEditorViewport() { if(!perfilEditor.open) return; const vv=window.visualViewport; perfilEditor.style.setProperty('--iv-editor-height', `${Math.floor(vv?.height || innerHeight)}px`); perfilEditor.style.setProperty('--iv-editor-top', `${Math.max(0, vv?.offsetTop || 0)}px`); }
+window.visualViewport?.addEventListener('resize',ivEditorViewport,{passive:true});
+window.visualViewport?.addEventListener('scroll',ivEditorViewport,{passive:true});
+function ivEditorCoverResetState() { ivField('iv-cover-reset').hidden = !(ivCoverDraft === undefined ? perfilEdicaoBase?.capaVersao : ivCoverDraft); }
 function ivUpdateBioCount() { ivField('iv-bio-count').textContent = `${ivField('iv-profile-bio').value.length}/150`; }
 function ivEditorExtrasChanged() {
-  return ivCoverBusy || ivCoverDraft !== undefined || ['bio','interests','link'].some((key)=>ivField('iv-profile-'+key).value !== (perfilEdicaoBase?.[key] || ''));
+  return ivCoverBusy || ivCoverDraft !== undefined || ['bio','link'].some((key)=>ivField('iv-profile-'+key).value !== (perfilEdicaoBase?.[key] || ''));
 }
 function ivLoadEditorExtras(perfil, uid) {
-  ivCoverDraft = undefined; ivCoverBusy = false; const token = ++ivCoverToken;
-  for (const [key,value] of Object.entries({bio:perfil?.bio,interests:perfil?.interesses,link:perfil?.link})) { const input=ivField('iv-profile-'+key); input.value = value || ''; perfilEdicaoBase[key]=input.value; }
+  ivCoverDraft = undefined; ivCoverBusy = false; const token = ++ivCoverToken; perfilEdicaoBase.capaVersao=perfil?.capaVersao || ''; ivEditorCoverResetState();
+  for (const [key,value] of Object.entries({bio:perfil?.bio,link:perfil?.link})) { const input=ivField('iv-profile-'+key); input.value = value || ''; perfilEdicaoBase[key]=input.value; }
   ivUpdateBioCount(); ivField('iv-cover-file').value=''; ivCoverImage(ivField('iv-editor-banner'),'');
   if (perfil?.capaVersao) ivFetchCover(uid,perfil.capaVersao).then(data=>{if(token===ivCoverToken && ivCoverDraft===undefined && perfilEditor.open) ivCoverImage(ivField('iv-editor-banner'),data);});
 }
@@ -416,7 +419,7 @@ async function salvarPerfilNoFirestore(usuario, nomePerfil, username, foto, extr
       dadosPerfil.criadoEm = serverTimestamp();
     }
     if (extras) {
-      Object.assign(dadosPerfil,{bio:extras.bio,interesses:extras.interesses,link:extras.link});
+      Object.assign(dadosPerfil,{bio:extras.bio,interesses:'',link:extras.link});
       if (extras.capa !== undefined) {
         dadosPerfil.capaVersao = coverVersion;
         const refCapa=doc(db,'capasPerfis',usuario.uid);
@@ -614,6 +617,7 @@ function abrirDestinoNotificacao(notificacao) {
   if (notificacao.tipo === "novo_seguidor") { window.showPage?.(publicProfileLink(notificacao.atorUid)); return; }
   if (notificacao.tipo === "mencao" && notificacao.postId) { window.showPage?.(`post-${notificacao.postId}`); abrirPostCompartilhado(); return; }
   if (notificacao.tipo === "aviso_admin" && !notificacao.postId) {
+    if (notificacao.id?.startsWith("projeto--")) window.showPage?.("projetos/meus");
     return;
   }
   window.showPage?.("comunidade");
@@ -1689,6 +1693,8 @@ function atualizarFotoEditor() {
   const foto = fotoPerfilPendente === undefined ? (perfilEdicaoBase?.foto || "") : fotoPerfilPendente;
   definirImagemOuInicial(perfilFotoPreviewImg, document.getElementById("perfil-editor-inicial"), foto, perfilNomeInput.value || "U");
   perfilRemoverFoto.hidden = !foto;
+  ivField("iv-editor-name").textContent = perfilNomeInput.value || "Usuário";
+  ivField("iv-editor-username").textContent = "@" + perfilUsuarioInput.value;
 }
 function abrirEditorPerfil() {
   if (!auth.currentUser || perfilEditor.open) return;
@@ -1703,6 +1709,7 @@ function abrirEditorPerfil() {
   perfilAviso.textContent = "";
   atualizarFotoEditor();
   perfilEditor.showModal();
+  ivEditorViewport(); ivProfileSaveState(); perfilEditor.querySelector(".iv-editor-scroll").scrollTop=0;
   document.body.classList.add("perfil-editor-aberto");
   document.getElementById("perfil-fechar-editor").focus({ preventScroll: true });
   if (location.hash !== "#editar-perfil") history.pushState(null, "", "#editar-perfil");
@@ -1730,6 +1737,8 @@ window.solicitarFechamentoPerfil = () => fecharEditorPerfil(false, false);
 window.abrirEditorPerfil = abrirEditorPerfil;
 perfilEditar.addEventListener("click", abrirEditorPerfil);
 document.getElementById("perfil-fechar-editor").addEventListener("click", () => fecharEditorPerfil());
+ivField("iv-editor-cancel").addEventListener("click", () => fecharEditorPerfil());
+perfilUsuarioInput.addEventListener("input", atualizarFotoEditor);
 perfilEditor.addEventListener("cancel", event => { event.preventDefault(); fecharEditorPerfil(); });
 perfilEditor.addEventListener("click", event => {
   if (event.target !== perfilEditor) return;
@@ -1743,7 +1752,7 @@ perfilFotoInput.addEventListener("change", async () => {
   if (!arquivo || perfilSalvando) return;
   const versao = ++perfilFotoVersao;
   perfilFotoProcessando = true;
-  btnSalvarPerfil.disabled = true;
+  ivProfileSaveState();
   try {
     mensagemPerfil("Preparando foto...");
     const foto = await comprimirFotoPerfil(arquivo);
@@ -1773,11 +1782,11 @@ perfilRemoverFoto.addEventListener("click", () => {
 });
 ivField('iv-profile-bio').addEventListener('input',ivUpdateBioCount);
 ivField('iv-cover-select').addEventListener('click',()=>{if(!perfilSalvando)ivField('iv-cover-file').click();});
-ivField('iv-cover-reset').addEventListener('click',()=>{if(perfilSalvando)return;++ivCoverToken;ivCoverDraft='';ivCoverBusy=false;ivCoverImage(ivField('iv-editor-banner'),'');ivField('iv-cover-file').value='';ivProfileSaveState();mensagemPerfil('A capa verde será restaurada ao salvar.');});
+ivField('iv-cover-reset').addEventListener('click',()=>{if(perfilSalvando)return;++ivCoverToken;ivCoverDraft='';ivCoverBusy=false;ivEditorCoverResetState();ivCoverImage(ivField('iv-editor-banner'),'');ivField('iv-cover-file').value='';ivProfileSaveState();mensagemPerfil('A capa verde será restaurada ao salvar.');});
 ivField('iv-cover-file').addEventListener('change',async()=>{
   const file=ivField('iv-cover-file').files?.[0]; if(!file||perfilSalvando)return;
   const token=++ivCoverToken;ivCoverBusy=true;ivProfileSaveState();mensagemPerfil('Preparando capa...');
-  try{const data=await ivCompressCover(file);if(token!==ivCoverToken||!perfilEditor.open)return;ivCoverDraft=data;ivCoverImage(ivField('iv-editor-banner'),data);mensagemPerfil('');}
+  try{const data=await ivCompressCover(file);if(token!==ivCoverToken||!perfilEditor.open)return;ivCoverDraft=data;ivEditorCoverResetState();ivCoverImage(ivField('iv-editor-banner'),data);mensagemPerfil('');}
   catch(err){if(token===ivCoverToken)mensagemPerfil(err.message||'Não foi possível preparar a capa.','erro');}
   finally{if(token===ivCoverToken){ivCoverBusy=false;ivField('iv-cover-file').value='';ivProfileSaveState();}}
 });
@@ -1795,24 +1804,21 @@ formPerfil?.addEventListener("submit", async event => {
     return mensagemPerfil("Use de 3 a 24 caracteres, somente letras minúsculas, números, ponto, _ ou -.", "erro");
   }
   const bio=ivField('iv-profile-bio').value.trim();
-  const rawInterests=ivField('iv-profile-interests').value.trim();
-  const interestList=rawInterests.split(',').map(s=>s.trim()).filter(Boolean);
   const linkRaw=ivField('iv-profile-link').value.trim(), link=ivProfileLinkValue(linkRaw);
-  if (bio.length>150 || rawInterests.length>120 || interestList.length>5) return mensagemPerfil('Use até 150 caracteres na bio e 5 interesses (120 caracteres no total).','erro');
+  if (bio.length>150) return mensagemPerfil('Use até 150 caracteres na bio.','erro');
   if (linkRaw && (!link || link.length>200)) return mensagemPerfil('Informe um link HTTPS válido de até 200 caracteres.','erro');
-  const extras={bio,interesses:ivInterests(rawInterests).join(', '),link,capa:ivCoverDraft};
-  if(extras.interesses.length>120)return mensagemPerfil('Reduza o tamanho dos interesses.','erro');
+  const extras={bio,link,capa:ivCoverDraft};
   const fotoFinal = fotoPerfilPendente === undefined
     ? (perfilAtual?.foto || "")
     : fotoPerfilPendente;
   try {
     perfilSalvando = true;
-    btnSalvarPerfil.disabled = true;
+    ivProfileSaveState();
     perfilNomeInput.readOnly = perfilUsuarioInput.readOnly = true;
     document.getElementById("perfil-escolher-foto").disabled = perfilRemoverFoto.disabled = true;
     btnSalvarPerfil.textContent = "Salvando...";
     mensagemPerfil("");
-    for(const id of ['iv-profile-bio','iv-profile-interests','iv-profile-link','iv-cover-select','iv-cover-reset']) ivField(id).disabled=true;
+    for(const id of ['iv-profile-bio','iv-profile-link','iv-cover-select','iv-cover-reset']) ivField(id).disabled=true;
     await salvarPerfilNoFirestore(usuario, nomePerfil, username, fotoFinal, extras);
     if (auth.currentUser?.uid !== usuario.uid) return;
     await carregarPerfilAtual(usuario);
@@ -1831,7 +1837,7 @@ formPerfil?.addEventListener("submit", async event => {
     perfilNomeInput.readOnly = perfilUsuarioInput.readOnly = false;
     document.getElementById("perfil-escolher-foto").disabled = perfilRemoverFoto.disabled = false;
     btnSalvarPerfil.disabled = false;
-    for(const id of ['iv-profile-bio','iv-profile-interests','iv-profile-link','iv-cover-select','iv-cover-reset']) ivField(id).disabled=false;
+    for(const id of ['iv-profile-bio','iv-profile-link','iv-cover-select','iv-cover-reset']) ivField(id).disabled=false;
     ivProfileSaveState();
     btnSalvarPerfil.textContent = "Salvar alterações";
   }
@@ -1977,7 +1983,7 @@ function atualizarAtividadesPerfil(forcar = false) {
     if (!valido()) return;
     document.getElementById("perfil-total-curtidas").textContent = erroCurtidas ? "—" : String(curtidas);
     document.getElementById("perfil-total-comentarios").textContent = erroComentarios ? "—" : String(comentarios);
-    perfilStatsStatus.textContent = erroCurtidas || erroComentarios ? "Alguns dados não puderam ser carregados." : "Comentários incluem respostas.";
+    perfilStatsStatus.textContent = erroCurtidas || erroComentarios ? "Alguns dados não puderam ser carregados." : "";
   }, 100);
 }
 perfilMaisPosts.addEventListener("click", () => { perfilPostsLimite += 5; renderizarPostsPerfil(postsDoPerfil()); });
@@ -4513,6 +4519,7 @@ async function carregarDenunciasAdmin(forcar = false) {
 }
 async function carregarAdminAba(tab, forcar = false) {
   if (!usuarioEhAdmin()) return;
+  if (tab === "projetos") { await ivProjectAdminLoad(); return; }
   prepararAdminDadosLeves();
   if (tab === "dashboard") {
     renderizarAdminDashboard();
@@ -5003,7 +5010,10 @@ function publicProfileTrigger(el, uid) {
   el.addEventListener("keydown", event => { if (event.key === "Enter" || event.key === " ") abrir(event); });
 }
 function publicProfileSelectTab(tab) {
+  if (tab === "projects" && pp("tab-projects").hidden) tab = "posts";
   publicProfileTab = tab;
+  pp("tab-projects").setAttribute("aria-pressed", String(tab === "projects"));
+  pp("project-list").hidden = tab !== "projects";
   pp("tab-posts").setAttribute("aria-pressed", String(tab === "posts"));
   pp("tab-about").setAttribute("aria-pressed", String(tab === "about"));
   pp("post-list").hidden = tab !== "posts";
@@ -5014,6 +5024,7 @@ function publicProfileRender() {
   if (document.body.dataset.activePage !== "perfil-publico") return;
   const route = location.hash.slice(1);
   if (route !== publicProfileRoute) {
+    pp("tab-projects").hidden = true; pp("project-list").hidden = true; ivPProfileKey.public = ""; ivPProfileEpoch.public++;
     publicProfileRoute = route; publicProfileUid = ""; publicProfileLimit = 6; publicProfileTab = "posts";
     publicProfileStatsKey = ""; publicProfileStatsVersion++; publicProfileStatsResult = null;
   }
@@ -5034,6 +5045,7 @@ function publicProfileRender() {
     return;
   }
   publicProfileUid = uid;
+  ivProjectProfileLoad("public", uid);
   followSyncView();
   pp("status").hidden = true; pp("content").hidden = false;
   const nome = obterNomePorUid(uid, posts[0]?.autor || "Usuário");
@@ -5076,7 +5088,8 @@ function publicProfileRender() {
 function publicProfileDisplayStats() {
   const r = publicProfileStatsResult;
   pp("likes").textContent = r?.likes ?? "—"; pp("comments").textContent = r?.comments ?? "—";
-  pp("stats-status").textContent = r ? (r.incomplete ? "Algumas estatísticas não estão disponíveis." : "Comentários incluem respostas.") : "Carregando estatísticas…";
+  pp("stats-status").textContent = r ? (r.incomplete ? "Algumas estatísticas não estão disponíveis." : "") : "Carregando estatísticas…";
+  pp("stats-status").hidden = !pp("stats-status").textContent;
   pp("post-list").querySelectorAll("[data-public-profile-post]").forEach(el => {
     const stat = r?.byPost.get(el.dataset.publicProfilePost);
     el.textContent = stat ? `${stat.likes ?? "—"} curtidas · ${stat.comments ?? "—"} comentários` : "";
@@ -5113,6 +5126,7 @@ async function publicProfileLoadStats(uid,posts) {
 }
 pp("back").addEventListener("click", () => { if (history.state?.ivProfileFromFeed) history.back(); else window.showPage?.("comunidade"); });
 pp("tab-posts").addEventListener("click",()=>publicProfileSelectTab("posts"));
+pp("tab-projects").addEventListener("click",()=>publicProfileSelectTab("projects"));
 pp("tab-about").addEventListener("click",()=>publicProfileSelectTab("about"));
 pp("more").addEventListener("click",()=>{publicProfileLimit+=6;publicProfileRender();});
 pp("edit").addEventListener("click",()=>{ if (auth.currentUser?.uid !== publicProfileUid) return; window.showPage?.("perfil"); abrirEditorPerfil(); });
@@ -5267,7 +5281,7 @@ followSearch.addEventListener("input",followRenderDialog);
 document.getElementById("follow-dialog-close").addEventListener("click",()=>followDialog.close());
 followDialog.addEventListener("click",e=>{if(e.target===followDialog){const r=followDialog.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)followDialog.close();}});
 document.addEventListener("site:pagechange",followSyncView);
-publicProfileRender(); followSyncView();
+// Inicialização do perfil adiada até a vitrine estar disponível.
 
 // Configurações pessoais ficam recolhidas, sem expor informações no perfil público.
 const igAccountToggle = document.getElementById("ig-account-toggle");
@@ -5491,3 +5505,55 @@ function ivSearchViewport(){if(ivSearch.open)ivSearch.style.setProperty('--iv-se
 window.visualViewport?.addEventListener('resize',ivSearchViewport,{passive:true});
 ivSearch.addEventListener('focusin',ivSearchViewport);
 ivSearchRoute();
+
+// Vitrine de projetos — submissões privadas até aprovação administrativa.
+const ivP = id => document.getElementById(id);
+const ivPCategories = ['Meio ambiente','Tecnologia','Empreendedorismo','Educação','Energia','Agricultura','Outros'];
+const ivPStages = ['Ideia inicial','Em desenvolvimento','Concluído'];
+const ivPStatuses = {rascunho:'Rascunho',pendente:'Aguardando análise',aprovado:'Aprovado',recusado:'Recusado'};
+const ivPCollection = collection(db,'projetos');
+let ivPRouteEpoch=0, ivPAdminEpoch=0, ivPProfileEpoch={own:0,public:0},ivPProfileKey={own:'',public:''};
+function ivPEl(tag,cls,text){const el=document.createElement(tag);if(cls)el.className=cls;if(text!==undefined)el.textContent=text;return el;}
+function ivPButton(text,fn,primary=false){const b=ivPEl('button',primary?'iv-project-primary':'iv-project-secondary',text);b.type='button';b.addEventListener('click',fn);return b;}
+function ivPGo(route){window.showPage?.(route);}
+function ivPRequire(route){if(auth.currentUser){ivPGo(route);return;}abrirJanelaAuth('login','Entre na sua conta para gerenciar projetos.');}
+function ivPHeading(root,title,desc){root.append(ivPEl('h2','iv-project-title',title),ivPEl('p','iv-project-muted',desc));}
+function ivPStatus(root,text){root.replaceChildren(ivPEl('p','iv-project-empty',text));}
+function ivPImage(p){if(typeof p.imagem==='string'&&/^data:image\/jpeg;base64,/.test(p.imagem)){const img=ivPEl('img','iv-project-image');img.src=p.imagem;img.alt='';img.loading='lazy';return img;}return ivPEl('div','iv-project-placeholder','✳');}
+function ivPCard(p,own=false){const card=ivPEl('article','iv-project-card');const open=ivPEl('button','iv-project-card-open');open.type='button';open.append(ivPImage(p));const content=ivPEl('div','iv-project-card-copy');content.append(ivPEl('small','iv-project-kicker',p.categoria),ivPEl('h3','',p.titulo),ivPEl('p','iv-project-description',p.descricao),ivPEl('small','iv-project-muted',p.andamento));if(own)content.append(ivPEl('span','iv-project-status',ivPStatuses[p.status]||p.status));open.append(content);open.addEventListener('click',()=>ivPGo('projeto/'+p.id));card.append(open);return card;}
+function ivPDocs(snap){return snap.docs.map(d=>({...d.data(),id:d.id}));}
+function ivPTime(p){return p.atualizadoEm?.seconds||0;}
+function ivPRenderCards(root,list,own=false){root.replaceChildren();if(!list.length){root.append(ivPEl('p','iv-project-empty',own?'Você ainda não tem projetos.':'Nenhum projeto encontrado.'));return;}list.slice().sort((a,b)=>ivPTime(b)-ivPTime(a)).forEach(p=>root.append(ivPCard(p,own)));}
+async function ivPShowList(root,epoch,own){ivPHeading(root,own?'Meus projetos':'Vitrine de projetos',own?'Acompanhe seus envios e o resultado das análises.':'Conheça iniciativas aprovadas pela equipe do Inovação Verde.');const user=auth.currentUser;if(own&&!user){root.append(ivPButton('Entrar',()=>ivPRequire('projetos/meus'),true));return;}
+ const filters=ivPEl('div','iv-project-filters');const search=ivPEl('input');search.type='search';search.placeholder='Pesquisar projetos';search.setAttribute('aria-label','Pesquisar projetos');const cat=ivPEl('select');cat.setAttribute('aria-label','Categoria');for(const t of ['Todas as categorias',...ivPCategories]){const o=ivPEl('option','',t);cat.append(o);}filters.append(search,cat);root.append(filters);const grid=ivPEl('div','iv-project-grid'), more=ivPButton('Carregar mais',()=>load());more.hidden=true;root.append(grid,more);ivPStatus(grid,'Carregando projetos…');let list=[],last=null,busy=false;
+ const valid=()=>epoch===ivPRouteEpoch&&(!own||auth.currentUser?.uid===user.uid);const norm=t=>String(t||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();function render(){ivPRenderCards(grid,list.filter(p=>(cat.selectedIndex===0||p.categoria===cat.value)&&norm(p.titulo+' '+p.descricao).includes(norm(search.value))),own);}search.addEventListener('input',render);cat.addEventListener('change',render);
+ async function load(){if(busy||!valid())return;busy=true;more.disabled=true;try{const constraints=[where(own?'uid':'status','==',own?user.uid:'aprovado'),limit(24)];if(last)constraints.splice(1,0,startAfter(last));const snap=await getDocs(query(ivPCollection,...constraints));if(!valid())return;list.push(...ivPDocs(snap));last=snap.docs.at(-1)||last;render();more.hidden=snap.size<24;}catch(e){if(valid())ivPStatus(grid,'Não foi possível carregar os projetos. Verifique a conexão e as permissões.');}finally{busy=false;more.disabled=false;}}await load();}
+function ivPField(form,label,key,max,value='',area=false){const wrap=ivPEl('label','iv-project-field');wrap.append(ivPEl('span','',label));const input=ivPEl(area?'textarea':'input');input.name=key;input.maxLength=max;input.value=value;input.required=key!=='equipe';if(area)input.rows=3;wrap.append(input);form.append(wrap);return input;}
+function ivPSelect(form,label,key,options,value){const wrap=ivPEl('label','iv-project-field');wrap.append(ivPEl('span','',label));const select=ivPEl('select');select.name=key;for(const t of options)select.append(ivPEl('option','',t));select.value=value||options[0];wrap.append(select);form.append(wrap);}
+async function ivPForm(root,epoch,id){const user=auth.currentUser;if(!user){ivPHeading(root,'Novo projeto','Entre na sua conta para enviar um projeto.');root.append(ivPButton('Entrar',()=>ivPRequire('projetos/novo'),true));return;}let old=null;if(id){try{const snap=await getDoc(doc(ivPCollection,id));if(!snap.exists())throw Error();old={...snap.data(),id};if(old.uid!==user.uid||!['rascunho','recusado'].includes(old.status))throw Error();}catch(e){if(epoch===ivPRouteEpoch)ivPStatus(root,'Este projeto não pode ser editado.');return;}}if(epoch!==ivPRouteEpoch||auth.currentUser?.uid!==user.uid)return;
+ ivPHeading(root,old?'Editar projeto':'Novo projeto','O projeto só será exibido publicamente após aprovação da equipe.');const form=ivPEl('form','iv-project-form');root.append(form);let step=0;const groups=[0,1,2].map(()=>ivPEl('div','iv-project-fields'));const steps=ivPEl('p','iv-project-kicker');form.append(steps,...groups);ivPField(groups[0],'Nome do projeto','titulo',90,old?.titulo);ivPSelect(groups[0],'Categoria','categoria',ivPCategories,old?.categoria);ivPSelect(groups[0],'Situação','andamento',ivPStages,old?.andamento);ivPField(groups[0],'Equipe ou instituição (opcional)','equipe',100,old?.equipe);
+ ivPField(groups[1],'Descrição','descricao',700,old?.descricao,true);ivPField(groups[1],'Problema identificado','problema',600,old?.problema,true);ivPField(groups[1],'Solução proposta','solucao',800,old?.solucao,true);ivPField(groups[2],'Impacto esperado','impacto',600,old?.impacto,true);
+ let image=old?.imagem||'',processing=false,saving=false;const preview=ivPEl('div','iv-project-upload-preview');if(image)preview.append(ivPImage({imagem:image}));const fileLabel=ivPEl('label','iv-project-field');fileLabel.append(ivPEl('span','','Foto de capa (opcional)'));const file=ivPEl('input');file.type='file';file.accept='image/*';fileLabel.append(file);groups[2].append(fileLabel,preview);const remove=ivPButton('Remover foto',()=>{image='';file.value='';preview.replaceChildren();remove.hidden=true;});remove.hidden=!image;groups[2].append(remove);
+ const message=ivPEl('p','iv-project-muted');message.setAttribute('role','status');const actions=ivPEl('div','iv-project-actions');const back=ivPButton('Voltar',()=>{step--;show();}),next=ivPButton('Continuar',()=>{if(validate(step)){step++;show();}},true),draft=ivPButton('Salvar rascunho',()=>save('rascunho')),submit=ivPButton('Enviar para análise',()=>save('pendente'),true);actions.append(back,next,draft,submit);form.append(message,actions);
+ function show(){steps.textContent='Etapa '+(step+1)+' de 3 · '+['Informações básicas','Problema e solução','Impacto e imagem'][step];groups.forEach((g,i)=>g.hidden=i!==step);back.hidden=step===0;next.hidden=step===2;submit.hidden=step!==2;draft.hidden=step!==2;}
+ function validate(i){for(const e of groups[i].querySelectorAll('[required]')){if(!e.value.trim()){e.reportValidity();message.textContent='Preencha os campos obrigatórios.';return false;}}message.textContent='';return true;}
+ file.addEventListener('change',async()=>{if(!file.files[0])return;processing=true;file.disabled=true;submit.disabled=draft.disabled=true;message.textContent='Preparando imagem…';try{image=await comprimirImagem(file.files[0],240000);preview.replaceChildren(ivPImage({imagem:image}));remove.hidden=false;message.textContent='';}catch(e){message.textContent=e.message||'Não foi possível preparar a imagem.';}finally{processing=false;file.disabled=false;submit.disabled=draft.disabled=false;}});
+ async function save(status){if(saving||processing||auth.currentUser?.uid!==user.uid)return;for(let i=0;i<3;i++){if([...groups[i].querySelectorAll('[required]')].some(e=>!e.value.trim())){step=i;show();validate(i);return;}}const data={};for(const k of ['titulo','categoria','andamento','equipe','descricao','problema','solucao','impacto'])data[k]=form.elements[k].value.trim();Object.assign(data,{uid:user.uid,status,imagem:image,motivo:'',atualizadoEm:serverTimestamp(),criadoEm:old?.criadoEm||serverTimestamp()});saving=true;submit.disabled=draft.disabled=back.disabled=true;message.textContent='Salvando…';try{if(old)await setDoc(doc(ivPCollection,old.id),data);else await addDoc(ivPCollection,data);ivPProfileKey.own='';if(epoch===ivPRouteEpoch)ivPGo('projetos/meus');}catch(e){message.textContent='Não foi possível salvar. Confira a conexão e tente novamente.';}finally{saving=false;submit.disabled=draft.disabled=back.disabled=false;}}
+ form.addEventListener('submit',e=>{e.preventDefault();if(step<2){if(validate(step)){step++;show();}}else save('pendente');});show();}
+function ivPDetails(root,p,privateView=false){root.append(ivPEl('div','iv-project-kicker',p.categoria+' · '+p.andamento),ivPEl('h2','iv-project-title',p.titulo));if(p.imagem)root.append(ivPImage(p));const author=ivPButton('Por '+obterNomePorUid(p.uid,'Membro da comunidade'),()=>{if(adminModalAberto)fecharAdminModal();ivPGo(publicProfileLink(p.uid));});root.append(author);if(privateView){root.append(ivPEl('p','iv-project-status',ivPStatuses[p.status]||p.status));if(p.status==='recusado')root.append(ivPEl('p','iv-project-review-note','Motivo da recusa: '+p.motivo));}for(const [label,key] of [['Sobre o projeto','descricao'],['Problema identificado','problema'],['Solução proposta','solucao'],['Impacto esperado','impacto'],['Equipe ou instituição','equipe']])if(p[key]){const b=ivPEl('div','iv-project-detail-block');b.append(ivPEl('h3','',label),ivPEl('p','',p[key]));root.append(b);}}
+async function ivPDetail(root,epoch,id){ivPStatus(root,'Carregando projeto…');try{const snap=await getDoc(doc(ivPCollection,id));if(epoch!==ivPRouteEpoch)return;if(!snap.exists())throw Error();const p={...snap.data(),id};if(p.status!=='aprovado'&&p.uid!==auth.currentUser?.uid&&!usuarioEhAdmin())throw Error();root.replaceChildren();const box=ivPEl('article','iv-project-detail');ivPDetails(box,p,p.uid===auth.currentUser?.uid||usuarioEhAdmin());const actions=ivPEl('div','iv-project-actions');if(p.status==='aprovado')actions.append(ivPButton('Compartilhar',async()=>{const url=location.href;try{if(navigator.share){await navigator.share({title:p.titulo,url});return;}await navigator.clipboard.writeText(url);mostrarMensagem('Link copiado.');}catch(e){if(e.name!=='AbortError')window.prompt('Copie o link:',url);}}));if(p.uid===auth.currentUser?.uid){if(['rascunho','recusado'].includes(p.status))actions.append(ivPButton('Editar e enviar',()=>ivPGo('projetos/editar/'+id),true));actions.append(ivPButton('Excluir projeto',async()=>{if(!confirm('Excluir este projeto definitivamente?'))return;try{await deleteDoc(doc(ivPCollection,id));ivPProfileKey.own='';ivPGo('projetos/meus');}catch(e){alert('Não foi possível excluir.');}}));}box.append(actions);root.append(box);}catch(e){if(epoch===ivPRouteEpoch)ivPStatus(root,'Projeto indisponível ou ainda não aprovado.');}}
+function ivPRoute(){const epoch=++ivPRouteEpoch;if(document.body.dataset.activePage!=='projetos')return;const root=ivP('iv-project-body'),route=location.hash.slice(1);root.replaceChildren();if(route==='projetos/meus')ivPShowList(root,epoch,true);else if(route==='projetos/novo')ivPForm(root,epoch);else if(/^projetos\/editar\/[A-Za-z0-9_-]+$/.test(route))ivPForm(root,epoch,route.split('/')[2]);else if(/^projeto\/[A-Za-z0-9_-]+$/.test(route))ivPDetail(root,epoch,route.split('/')[1]);else ivPShowList(root,epoch,false);}
+for(const b of document.querySelectorAll('[data-project-route]'))b.addEventListener('click',()=>{const route=b.dataset.projectRoute;if(route==='praticas')ivPGo(route);else ivPRequire(route);});
+// Somente aprovados nos perfis, inclusive no perfil do próprio autor.
+function ivPOwnTab(projects){const tabs=ivP('iv-own-project-tabs');projects=projects&&!tabs.hidden;ivP('iv-own-post-tab').setAttribute('aria-pressed',String(!projects));ivP('iv-own-project-tab').setAttribute('aria-pressed',String(projects));ivP('iv-own-project-list').hidden=!projects;ivP('perfil-lista-posts').hidden=projects;document.querySelector('#perfil .perfil-publicacoes').classList.toggle('iv-project-own-active',projects);}
+ivP('iv-own-post-tab').addEventListener('click',()=>ivPOwnTab(false));ivP('iv-own-project-tab').addEventListener('click',()=>ivPOwnTab(true));
+async function ivProjectProfileLoad(type,uid){if(!uid)return;const key=uid;if(ivPProfileKey[type]===key)return;ivPProfileKey[type]=key;const epoch=++ivPProfileEpoch[type];const tab=ivP(type==='own'?'iv-own-project-tabs':'public-profile-tab-projects'),list=ivP(type==='own'?'iv-own-project-list':'public-profile-project-list');tab.hidden=true;list.hidden=true;list.replaceChildren();if(type==='own'){ivPOwnTab(false);document.querySelector('#perfil .perfil-publicacoes').classList.remove('iv-project-has-projects');}else if(publicProfileTab==='projects')publicProfileSelectTab('posts');try{const snap=await getDocs(query(ivPCollection,where('uid','==',uid),where('status','==','aprovado'),limit(60)));if(epoch!==ivPProfileEpoch[type]||ivPProfileKey[type]!==key)return;const items=ivPDocs(snap);if(!items.length)return;tab.hidden=false;ivPRenderCards(list,items);if(type==='own')document.querySelector('#perfil .perfil-publicacoes').classList.add('iv-project-has-projects');}catch(e){if(epoch===ivPProfileEpoch[type])ivPProfileKey[type]='';}}
+function ivPResetProfiles(){for(const type of ['own','public']){ivPProfileKey[type]='';ivPProfileEpoch[type]++;}ivP('iv-own-project-tabs').hidden=true;ivPOwnTab(false);document.querySelector('#perfil .perfil-publicacoes').classList.remove('iv-project-has-projects');ivP('public-profile-tab-projects').hidden=true;ivP('public-profile-project-list').hidden=true;if(publicProfileTab==='projects')publicProfileSelectTab('posts');}
+document.addEventListener('site:pagechange',e=>{ivPRoute();if(e.detail.page==='perfil')ivProjectProfileLoad('own',auth.currentUser?.uid);else{ivPProfileKey.own='';ivPProfileEpoch.own++;}if(e.detail.page!=='perfil-publico'){ivPProfileKey.public='';ivPProfileEpoch.public++;ivP('public-profile-tab-projects').hidden=true;ivP('public-profile-project-list').hidden=true;}});
+onAuthStateChanged(auth,()=>{ivPResetProfiles();if(document.body.dataset.activePage==='perfil')ivProjectProfileLoad('own',auth.currentUser?.uid);if(document.body.dataset.activePage==='perfil-publico'&&publicProfileUid)ivProjectProfileLoad('public',publicProfileUid);if(document.body.dataset.activePage==='projetos')ivPRoute();});
+// Administração: transação de análise impede aprovar um envio já alterado/retirado.
+async function ivProjectAdminLoad(){if(!usuarioEhAdmin())return;const epoch=++ivPAdminEpoch,filter=ivP('iv-project-admin-filter').value,root=ivP('iv-project-admin-list'),msg=ivP('iv-project-admin-status');root.replaceChildren();msg.textContent='Carregando…';try{const snap=await getDocs(query(ivPCollection,where('status','==',filter),limit(50)));if(epoch!==ivPAdminEpoch||!usuarioEhAdmin())return;msg.textContent=snap.empty?'Nenhum projeto nesta situação.':`${snap.size} projeto(s)${snap.size===50?' · primeiros 50':''}`;for(const p of ivPDocs(snap).sort((a,b)=>ivPTime(b)-ivPTime(a))){const article=ivPEl('article','iv-project-detail');ivPDetails(article,p,true);const actions=ivPEl('div','iv-project-actions');if(p.status==='pendente'){const reason=ivPEl('textarea','iv-project-review-reason');reason.placeholder='Motivo da recusa (obrigatório para recusar)';reason.maxLength=200;reason.rows=2;reason.setAttribute('aria-label','Motivo da recusa');article.append(reason);const approve=ivPButton('Aprovar',()=>review('aprovado'),true),reject=ivPButton('Recusar',()=>review('recusado'));actions.append(reject,approve);async function review(status){const motivo=status==='recusado'?reason.value.trim():'';if(status==='recusado'&&!motivo){reason.focus();msg.textContent='Informe o motivo da recusa.';return;}approve.disabled=reject.disabled=true;try{const admin=auth.currentUser;if(!usuarioEhAdmin(admin))throw Error();await runTransaction(db,async tx=>{const ref=doc(ivPCollection,p.id),current=await tx.get(ref);if(!current.exists()||current.data().status!=='pendente')throw Error('Projeto já analisado.');tx.update(ref,{status,motivo,atualizadoEm:serverTimestamp()});if(current.data().uid!==admin.uid){const n=doc(collection(db,'notificacoes',current.data().uid,'itens'));const nr=doc(db,'notificacoes',current.data().uid,'itens','projeto--'+n.id);tx.set(nr,{destinatarioUid:current.data().uid,atorUid:admin.uid,tipo:'aviso_admin',postId:'',comentarioId:'',respostaId:'',titulo:status==='aprovado'?'Seu projeto foi aprovado!':'Seu projeto precisa de ajustes',texto:(status==='aprovado'?current.data().titulo+' já está disponível na vitrine.':motivo).slice(0,240),lida:false,criadoEm:serverTimestamp()});}});ivPResetProfiles();await ivProjectAdminLoad();}catch(e){msg.textContent=e.message==='Projeto já analisado.'?e.message:'Não foi possível concluir a análise. Confira as permissões.';}finally{approve.disabled=reject.disabled=false;}}}else actions.append(ivPButton('Remover projeto',async()=>{if(!confirm('Remover este projeto definitivamente?'))return;try{await deleteDoc(doc(ivPCollection,p.id));ivPResetProfiles();await ivProjectAdminLoad();}catch(e){msg.textContent='Não foi possível remover.';}}));article.append(actions);root.append(article);}}catch(e){if(epoch===ivPAdminEpoch)msg.textContent='Não foi possível carregar os projetos. Confira as regras do Firebase.';}}
+ivP('iv-project-admin-filter').addEventListener('change',ivProjectAdminLoad);ivP('iv-project-admin-refresh').addEventListener('click',ivProjectAdminLoad);
+if(document.body.dataset.activePage==='projetos')ivPRoute();
+
+publicProfileRender(); followSyncView();

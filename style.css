@@ -5680,12 +5680,8 @@ button.ig-count{cursor:pointer}button.ig-count:disabled{cursor:default}button.ig
 .public-profile-banner .iv-profile-cover[hidden],.iv-profile-details [hidden],.iv-profile-details[hidden]{display:none!important}
 .iv-profile-details{display:grid;gap:7px;margin-top:8px;min-width:0;}
 .ig-name .iv-profile-bio{font-size:14px;line-height:1.5;color:var(--ink);white-space:pre-wrap;margin:0;overflow-wrap:anywhere}
-.iv-profile-interests{display:flex;flex-wrap:wrap;gap:5px;}
-.iv-profile-interests span{background:var(--background);border:1px solid var(--line);border-radius:999px;padding:3px 9px;font:500 11px/1.4 Inter,sans-serif;color:var(--text);max-width:100%;overflow-wrap:anywhere}
 .iv-profile-link{display:block;color:var(--theme-accent,var(--green-700));font-size:13px;font-weight:600;overflow-wrap:anywhere;text-decoration:none}
 .iv-profile-link:hover{text-decoration:underline}
-.iv-profile-extra-heading{display:grid;gap:4px;border-top:1px solid var(--line);padding-top:15px;margin-top:5px}
-.iv-profile-extra-heading strong{font-size:15px}.iv-profile-extra-heading small{color:var(--muted);font-size:12px;line-height:1.4}
 .perfil-form label[for="iv-profile-bio"]{display:flex;justify-content:space-between;gap:10px}
 #iv-bio-count{font-size:12px;font-weight:400;color:var(--muted)}
 #iv-profile-bio{width:100%;resize:vertical;min-height:88px;max-height:220px;border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:10px;padding:11px 13px;font:400 16px/1.45 Inter,sans-serif;box-sizing:border-box}
@@ -5695,3 +5691,69 @@ button.ig-count{cursor:pointer}button.ig-count:disabled{cursor:default}button.ig
 .iv-cover-actions{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
 .iv-cover-actions button{min-height:40px;font-size:13px}
 @media(max-width:860px){.ig-name .iv-profile-bio{font-size:13px}.iv-profile-details{margin-top:6px}.iv-cover-actions{justify-content:flex-start}}
+
+/* Editor de perfil minimalista: o conteúdo rola, os controles ficam visíveis. */
+#perfil-editor[open]{display:flex;flex-direction:column;width:min(430px,calc(100% - 32px));max-height:calc(100dvh - 32px);overflow:hidden;margin:auto;border-radius:20px;box-sizing:border-box}
+#perfil-editor .perfil-editor-cabecalho{position:relative;flex:none;padding:10px 18px;min-height:56px;box-sizing:border-box;gap:8px}
+#perfil-editor .perfil-editor-cabecalho h2{font-size:19px;font-weight:700}
+#perfil-editor #perfil-fechar-editor{background:transparent;border:0;box-shadow:none;color:var(--muted);width:36px;height:36px;min-height:36px;padding:8px}
+#perfil-editor .iv-editor-back,#perfil-editor .iv-editor-mobile-save,#perfil-editor .iv-photo-mobile{display:none}
+#perfil-editor .perfil-form{display:flex;flex-direction:column;gap:0;min-height:0;padding:0;width:100%;margin:0;flex:1;overflow:hidden}
+#perfil-editor .iv-editor-scroll{overflow-y:auto;overscroll-behavior:contain;min-height:0;padding:16px 18px 12px;scrollbar-width:thin;scroll-padding:12px;flex:1 1 auto}
+#perfil-editor .iv-editor-media{display:grid;gap:10px;border-bottom:1px solid var(--line);padding-bottom:12px;margin-bottom:12px}
+#perfil-editor .iv-cover-preview{aspect-ratio:24/7;height:auto;border-radius:11px;position:relative;overflow:hidden}
+#perfil-editor .iv-cover-preview>svg{position:absolute;inset:0;width:100%;height:100%}
+#perfil-editor .iv-cover-camera{position:absolute;z-index:2;right:8px;top:8px;display:grid;place-items:center;width:36px;height:36px;border:0;border-radius:10px;background:#103d2cda;color:white;cursor:pointer;padding:8px}
+#perfil-editor .iv-cover-camera svg{position:static;width:20px;height:20px}
+#perfil-editor .perfil-editor-foto{display:flex;align-items:center;gap:12px;padding:0;min-width:0}
+#perfil-editor .perfil-avatar-editor{width:56px!important;height:56px!important;flex:0 0 56px!important;font-size:24px;border:0;box-shadow:none}
+#perfil-editor .iv-editor-identity{min-width:0;flex:1;display:grid;gap:2px}
+#perfil-editor .iv-editor-identity strong,#perfil-editor .iv-editor-identity small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#perfil-editor .iv-editor-identity strong{font-size:14px}#perfil-editor .iv-editor-identity small{font-size:12px;color:var(--muted)}
+#perfil-editor .iv-editor-photo-actions{display:grid;justify-items:end;gap:1px;flex:none}
+#perfil-editor .iv-editor-text-button{background:none;border:0;color:var(--theme-accent,var(--green-700));font:650 12px/1.4 Inter,sans-serif;padding:5px 0;cursor:pointer;min-height:28px}
+#perfil-editor .iv-editor-remove{font-size:11px;color:var(--muted)}
+#perfil-editor .iv-cover-reset{justify-self:end;padding:0;min-height:26px}
+#perfil-editor .iv-editor-fields{display:grid;gap:10px}
+#perfil-editor .iv-editor-field{display:grid;gap:5px;min-width:0}
+#perfil-editor .iv-editor-field label{font-size:12px;font-weight:650;margin:0;display:flex;align-items:center;justify-content:space-between}
+#perfil-editor .iv-editor-field label small{font-size:11px;color:var(--muted);font-weight:400}
+#perfil-editor .iv-editor-field input[type=text],#perfil-editor #iv-profile-bio{min-height:40px;padding:9px 11px;font-size:14px;border-radius:9px;box-sizing:border-box;background:var(--surface);color:var(--ink)}
+#perfil-editor #iv-profile-bio{min-height:64px;resize:vertical;max-height:180px}
+#perfil-editor .username-input-wrap{min-height:40px;border-radius:9px;display:flex;align-items:center;gap:0}
+#perfil-editor .username-input-wrap input{border:0;outline:none;min-height:38px;padding-left:4px}
+#perfil-editor .username-input-wrap:focus-within{outline:2px solid var(--green-500);outline-offset:-1px}
+#perfil-editor .username-input-wrap input:focus{outline:none}
+#perfil-editor .iv-editor-privacy{font-size:11px;color:var(--muted);margin:9px 0 0;line-height:1.4}
+#perfil-editor #perfil-mensagem{margin:0;padding:7px 18px;flex:none;font-size:12px;line-height:1.4}
+#perfil-editor #perfil-mensagem:empty{display:none}
+#perfil-editor .iv-editor-footer{display:flex;align-items:center;justify-content:flex-end;gap:8px;padding:10px 18px;border-top:1px solid var(--line);background:var(--surface);flex:none}
+#perfil-editor .iv-editor-cancel{background:transparent;border:0;color:var(--muted);font:600 13px Inter,sans-serif;min-height:40px;padding:8px 14px;cursor:pointer}
+#perfil-editor #btn-salvar-perfil{width:auto;margin:0;min-height:40px;padding:10px 16px;border-radius:9px;font-size:13px}
+#perfil-editor button[hidden],#perfil-editor img[hidden],#perfil-editor input[hidden]{display:none!important}
+#perfil-editor button:disabled{opacity:.55;cursor:wait}
+@media(max-width:860px){
+ #perfil-editor[open]{position:fixed;inset:var(--iv-editor-top,0px) 0 auto;width:100%;height:var(--iv-editor-height,100dvh);max-height:var(--iv-editor-height,100dvh);max-width:none;margin:0;border:0;border-radius:0;box-shadow:none}
+ #perfil-editor .perfil-editor-cabecalho{display:grid;grid-template-columns:64px minmax(0,1fr) 64px;padding: max(8px,env(safe-area-inset-top)) 14px 8px;min-height:52px}
+ #perfil-editor .perfil-editor-cabecalho h2{grid-column:2;grid-row:1;text-align:center;font-size:17px}
+ #perfil-editor #perfil-fechar-editor{grid-column:1;grid-row:1;justify-self:start;color:var(--ink);width:44px;height:44px;min-height:44px}
+ #perfil-editor .iv-editor-x,#perfil-editor .iv-photo-desktop,#perfil-editor .iv-editor-identity,#perfil-editor .iv-editor-footer{display:none}
+ #perfil-editor .iv-editor-back,#perfil-editor .iv-photo-mobile{display:block}
+ #perfil-editor .iv-editor-mobile-save{display:block;grid-column:3;grid-row:1;justify-self:end;border:0;background:none;color:var(--theme-accent,var(--green-700));font:700 14px Inter,sans-serif;min-height:44px;padding:0;cursor:pointer}
+ #perfil-editor .iv-editor-scroll{width:min(100%,550px);margin:auto;box-sizing:border-box;padding:14px 16px max(20px,env(safe-area-inset-bottom))}
+ #perfil-editor .perfil-editor-foto{display:grid;justify-items:center;gap:5px}
+ #perfil-editor .perfil-avatar-editor{width:66px!important;height:66px!important;font-size:28px}
+ #perfil-editor .iv-editor-photo-actions{justify-items:center}
+ #perfil-editor .iv-editor-text-button{font-size:13px;min-height:32px}
+ #perfil-editor .iv-editor-remove{font-size:12px}
+ #perfil-editor .iv-editor-field input[type=text],#perfil-editor #iv-profile-bio{font-size:16px;min-height:43px}
+ #perfil-editor #iv-profile-bio{min-height:68px}
+ #perfil-editor .iv-editor-fields{gap:13px}
+}
+@media(min-width:861px){#perfil-editor[open]{height:fit-content}#perfil-editor .perfil-form,#perfil-editor .iv-editor-scroll{flex:0 1 auto}}
+
+/* Vitrine de projetos */
+.iv-project-entry{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:24px;margin:0 0 24px;border-radius:20px;background:linear-gradient(120deg,#174f39,#237b50);color:#fff}.iv-project-entry h3{color:#fff;font-size:24px;margin:5px 0}.iv-project-entry p{color:#e2f2e7;margin:0}.iv-project-entry .iv-project-kicker{color:#bdebd3}.iv-project-entry .iv-project-primary{background:#fff;color:#174f39;flex-shrink:0}
+.iv-project-shell{max-width:1100px;margin:auto;padding:8px 0 32px}.iv-project-toolbar,.iv-project-actions,.iv-project-filters{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.iv-project-toolbar{justify-content:space-between;margin-bottom:22px}.iv-project-primary,.iv-project-secondary{display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:10px 15px;min-height:40px;border:1px solid var(--line);border-radius:10px;font:600 13px Inter,sans-serif;cursor:pointer;text-decoration:none;color:var(--ink);background:var(--surface);white-space:normal}.iv-project-primary{background:#158253;color:#fff;border-color:#158253}.iv-project-primary:disabled,.iv-project-secondary:disabled{opacity:.55;cursor:wait}.iv-project-title{font-size:clamp(23px,4vw,34px);line-height:1.15;margin:10px 0;color:var(--ink);overflow-wrap:anywhere}.iv-project-kicker{font-size:11px;font-weight:750;letter-spacing:.035em;color:var(--theme-accent,var(--green-700))}.iv-project-muted{font-size:14px;color:var(--muted);margin:6px 0 16px}.iv-project-filters{margin:20px 0}.iv-project-filters input{flex:1;min-width:160px}.iv-project-filters input,.iv-project-filters select,.iv-project-field input,.iv-project-field textarea,.iv-project-field select,.iv-project-review-reason,#iv-project-admin-filter{border:1px solid var(--line);background:var(--surface);color:var(--ink);font:inherit;padding:11px;border-radius:10px;max-width:100%;min-width:0}.iv-project-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:15px;margin:12px 0 22px}.iv-project-card{min-width:0;overflow:hidden;background:var(--surface);border:1px solid var(--line);border-radius:15px;box-shadow:var(--shadow-sm)}.iv-project-card-open{display:block;width:100%;text-align:left;padding:0;background:transparent;color:inherit;border:0;cursor:pointer;font:inherit}.iv-project-card-open:hover h3{color:var(--theme-accent,var(--green-700))}.iv-project-image,.iv-project-placeholder{display:block;width:100%;aspect-ratio:16/10;object-fit:cover;background:#dff6e9}.iv-project-placeholder{display:grid;place-items:center;font-size:45px;color:#237b50;background:linear-gradient(135deg,#dff6e9,#bdebd3)}.iv-project-card-copy{padding:15px;display:grid;gap:6px}.iv-project-card h3{margin:0;font-size:18px;overflow-wrap:anywhere}.iv-project-description{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;font-size:13px;color:var(--text);margin:0}.iv-project-card .iv-project-muted{margin:0;font-size:12px}.iv-project-status{font-size:12px;font-weight:650;color:var(--theme-accent,var(--green-700));overflow-wrap:anywhere}.iv-project-empty{grid-column:1/-1;padding:30px;text-align:center;color:var(--muted);border:1px dashed var(--line);border-radius:14px}.iv-project-form,.iv-project-detail{max-width:740px;margin:18px auto;padding:clamp(15px,3vw,28px);border:1px solid var(--line);border-radius:18px;background:var(--surface);overflow-wrap:anywhere}.iv-project-fields{display:grid;gap:15px;margin:20px 0}.iv-project-field{display:grid;gap:7px;font-size:14px;font-weight:650;color:var(--ink)}.iv-project-field textarea{resize:vertical;min-height:85px}.iv-project-upload-preview:empty{display:none}.iv-project-upload-preview img{max-height:220px;object-fit:contain;border-radius:10px}.iv-project-detail>.iv-project-image{border-radius:12px;max-height:360px;object-fit:contain;margin:15px 0}.iv-project-detail-block{margin:20px 0;border-top:1px solid var(--line);padding-top:15px}.iv-project-detail-block h3{font-size:16px;margin:0 0 6px}.iv-project-detail-block p{font-size:14px;white-space:pre-wrap;margin:0;line-height:1.55}.iv-project-review-note{background:var(--background);border:1px solid var(--line);border-radius:10px;padding:10px}.iv-project-review-reason{width:100%;margin:10px 0}.iv-project-admin-list{display:grid;gap:10px}.iv-project-admin-list .iv-project-detail{width:100%;max-width:none;margin:0}.iv-project-has-projects .ig-own-post-heading,.iv-project-own-active #perfil-mais-posts{display:none!important}.iv-project-has-projects #iv-own-project-tabs{margin:0 0 12px}.iv-project-grid[hidden],.iv-project-fields[hidden],.iv-project-actions [hidden],#iv-own-project-tabs[hidden],#public-profile-tab-projects[hidden],#perfil-lista-posts[hidden],.iv-project-shell [hidden]{display:none!important}
+@media(max-width:860px){.iv-project-entry{align-items:flex-start;flex-direction:column;padding:18px}.iv-project-entry h3{font-size:20px}.iv-project-shell{padding:0 0 22px}.iv-project-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.iv-project-card-copy{padding:10px}.iv-project-card h3{font-size:15px}.iv-project-description{font-size:12px}.iv-project-toolbar{gap:8px}.iv-project-toolbar .iv-project-actions{gap:6px}.iv-project-toolbar button{font-size:12px;padding:8px 10px}.iv-project-form,.iv-project-detail{padding:15px;border-radius:14px}.iv-project-filters select{width:100%}.iv-project-filters input{width:100%}.iv-project-detail .iv-project-actions{flex-wrap:wrap}.iv-project-grid .iv-project-kicker{font-size:10px}}
+@media(max-width:360px){.iv-project-shell .iv-project-grid{grid-template-columns:1fr}.iv-project-toolbar{align-items:flex-start;flex-direction:column}}
