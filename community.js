@@ -130,6 +130,69 @@ let perfilEdicaoBase = null;
 let perfilFotoVersao = 0;
 let perfilFotoProcessando = false;
 let perfilSalvando = false;
+let ivCoverDraft, ivCoverBusy = false, ivCoverToken = 0;
+const ivCoverCache = new Map();
+const ivField = id => document.getElementById(id);
+function ivProfileLinkValue(value) {
+  const text = String(value || '').trim();
+  if (!text || text.length > 200 || /\s/.test(text)) return '';
+  try { const url = new URL(text); return url.protocol === 'https:' && url.hostname && !url.username && !url.password ? url.href : ''; } catch { return ''; }
+}
+function ivInterests(value) { return [...new Set(String(value || '').split(',').map(s=>s.trim()).filter(Boolean))].slice(0,5); }
+function ivRenderDetails(prefix, perfil) {
+  const el = ivField(`iv-${prefix}-details`); if (!el) return;
+  const bio = el.querySelector('.iv-profile-bio'), interests = el.querySelector('.iv-profile-interests'), link = el.querySelector('.iv-profile-link');
+  bio.textContent = String(perfil?.bio || '').slice(0,150); bio.hidden = !bio.textContent;
+  interests.replaceChildren(); for (const text of ivInterests(perfil?.interesses)) { const tag = document.createElement('span'); tag.textContent = text; interests.append(tag); }
+  interests.hidden = !interests.childElementCount;
+  const url = ivProfileLinkValue(perfil?.link); link.hidden = !url; link.removeAttribute('href'); link.textContent = '';
+  if (url) { link.href = url; link.textContent = url.replace(/^https:\/\//,'').replace(/\/$/,''); }
+  el.hidden = bio.hidden && interests.hidden && link.hidden;
+}
+function ivCoverImage(el, data) {
+  if (!el) return;
+  const img = el.querySelector('img'), svg = el.querySelector('svg');
+  const valid = typeof data === 'string' && data.length <= 120000 && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(data);
+  img.hidden = !valid; svg.style.display = valid ? 'none' : '';
+  if (valid) img.src = data; else img.removeAttribute('src');
+}
+function ivFetchCover(uid, version) {
+  if (!uid || !version) return Promise.resolve('');
+  const cached = ivCoverCache.get(uid);
+  if (cached?.version === version) return cached.promise;
+  const promise = getDoc(doc(db,'capasPerfis',uid)).then(snap => snap.exists() && snap.data().versao === version ? snap.data().imagem : '').catch(err=>{ console.warn('Não foi possível carregar capa:',err); if (ivCoverCache.get(uid)?.version === version) ivCoverCache.delete(uid); return ''; });
+  if (ivCoverCache.size >= 24) ivCoverCache.delete(ivCoverCache.keys().next().value);
+  ivCoverCache.set(uid,{version,promise}); return promise;
+}
+function ivShowCover(prefix, uid, version) {
+  const el = ivField(`iv-${prefix}-banner`); if (!el) return;
+  const key = `${uid || ''}:${version || ''}`;
+  if (el.dataset.coverKey === key) return;
+  el.dataset.coverKey = key; ivCoverImage(el,'');
+  if (version) ivFetchCover(uid,version).then(data=>{ if(el.dataset.coverKey === key) ivCoverImage(el,data); });
+}
+function ivProfileSaveState() { btnSalvarPerfil.disabled = perfilSalvando || perfilFotoProcessando || ivCoverBusy; }
+function ivUpdateBioCount() { ivField('iv-bio-count').textContent = `${ivField('iv-profile-bio').value.length}/150`; }
+function ivEditorExtrasChanged() {
+  return ivCoverBusy || ivCoverDraft !== undefined || ['bio','interests','link'].some((key)=>ivField('iv-profile-'+key).value !== (perfilEdicaoBase?.[key] || ''));
+}
+function ivLoadEditorExtras(perfil, uid) {
+  ivCoverDraft = undefined; ivCoverBusy = false; const token = ++ivCoverToken;
+  for (const [key,value] of Object.entries({bio:perfil?.bio,interests:perfil?.interesses,link:perfil?.link})) { const input=ivField('iv-profile-'+key); input.value = value || ''; perfilEdicaoBase[key]=input.value; }
+  ivUpdateBioCount(); ivField('iv-cover-file').value=''; ivCoverImage(ivField('iv-editor-banner'),'');
+  if (perfil?.capaVersao) ivFetchCover(uid,perfil.capaVersao).then(data=>{if(token===ivCoverToken && ivCoverDraft===undefined && perfilEditor.open) ivCoverImage(ivField('iv-editor-banner'),data);});
+}
+function ivResetEditorExtras() { ++ivCoverToken; ivCoverBusy=false; ivCoverDraft=undefined; ivField('iv-cover-file').value=''; }
+async function ivCompressCover(file) {
+  if (!['image/jpeg','image/png','image/webp'].includes(file.type) || !file.size || file.size > LIMITE_ARQUIVO_ORIGINAL) throw new Error('Escolha uma foto JPG, PNG ou WebP de até 12 MB.');
+  const img = await carregarImagem(await lerArquivoComoDataURL(file));
+  const w=img.naturalWidth,h=img.naturalHeight, ratio=960/280, sw=Math.min(w,h*ratio), sh=sw/ratio;
+  const canvas=document.createElement('canvas'); canvas.width=960;canvas.height=280;
+  const ctx=canvas.getContext('2d',{alpha:false}); if(!ctx) throw new Error('Não foi possível preparar a capa.');
+  for (let i=0;i<12;i++) {ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(img,(w-sw)/2,(h-sh)/2,sw,sh,0,0,canvas.width,canvas.height);const data=canvas.toDataURL('image/jpeg',Math.max(.42,.84-i*.06));if(data.length<=120000)return data;if(i===6){canvas.width=720;canvas.height=210;}}
+  throw new Error('A capa ficou muito grande. Escolha outra imagem.');
+}
+
 const perfilFotoPreviewImg = document.getElementById("perfil-foto-preview-img");
 const perfilRemoverFoto = document.getElementById("perfil-remover-foto");
 const btnSalvarPerfil = document.getElementById("btn-salvar-perfil");
@@ -297,7 +360,7 @@ function mensagemPerfil(texto = "", tipo = "") {
   perfilMensagem.textContent = texto;
   perfilMensagem.className = `perfil-mensagem${tipo ? ` perfil-mensagem-${tipo}` : ""}`;
 }
-async function salvarPerfilNoFirestore(usuario, nomePerfil, username, foto) {
+async function salvarPerfilNoFirestore(usuario, nomePerfil, username, foto, extras = null) {
   if (!usuario) throw new Error("Faça login novamente.");
   const nomeLimpo = String(nomePerfil || "").trim();
   const usernameLimpo = normalizarUsername(username);
@@ -317,6 +380,7 @@ async function salvarPerfilNoFirestore(usuario, nomePerfil, username, foto) {
     erro.codigoPerfil = "username-reservado";
     throw erro;
   }
+  const coverVersion = extras?.capa ? doc(collection(db,'capasPerfis')).id : '';
   const usuarioRef = doc(db, "usuarios", usuario.uid);
   const novoUsernameRef = doc(db, "usernames", usernameKey);
   await runTransaction(db, async transaction => {
@@ -350,6 +414,15 @@ async function salvarPerfilNoFirestore(usuario, nomePerfil, username, foto) {
     };
     if (!usuarioSnap.exists()) {
       dadosPerfil.criadoEm = serverTimestamp();
+    }
+    if (extras) {
+      Object.assign(dadosPerfil,{bio:extras.bio,interesses:extras.interesses,link:extras.link});
+      if (extras.capa !== undefined) {
+        dadosPerfil.capaVersao = coverVersion;
+        const refCapa=doc(db,'capasPerfis',usuario.uid);
+        if (extras.capa) transaction.set(refCapa,{versao:coverVersion,imagem:extras.capa});
+        else transaction.delete(refCapa);
+      }
     }
     transaction.set(usuarioRef, dadosPerfil, { merge: true });
     if (
@@ -431,6 +504,7 @@ function atualizarInterfacePerfil(usuario = auth.currentUser) {
   definirImagemOuInicial(perfilAtalhoImg, perfilAtalhoInicial, foto, nome);
   definirImagemOuInicial(document.getElementById("mobile-community-avatar-img"), document.getElementById("mobile-community-avatar-initial"), foto, nome);
   definirImagemOuInicial(perfilFotoAtual, perfilInicialGrande, foto, nome);
+  ivRenderDetails('own',perfil); ivShowCover('own',usuario.uid,perfil?.capaVersao);
   if (perfilNomeExibicao) perfilNomeExibicao.textContent = nome;
   if (perfilUsernameExibicao) {
     perfilUsernameExibicao.textContent = username ? `@${username}` : "@usuario";
@@ -1622,6 +1696,7 @@ function abrirEditorPerfil() {
   perfilEdicaoBase = { nome: perfil?.nome || auth.currentUser.displayName || "Usuário", username: perfil?.username || "", foto: perfil?.foto || "" };
   perfilNomeInput.value = perfilEdicaoBase.nome;
   perfilUsuarioInput.value = perfilEdicaoBase.username;
+  ivLoadEditorExtras(perfil,auth.currentUser.uid);
   fotoPerfilPendente = undefined;
   perfilFotoInput.value = "";
   mensagemPerfil("");
@@ -1636,13 +1711,14 @@ function fecharEditorPerfil(forcar = false, navegar = true) {
   if (!perfilEditor.open) return true;
   if (!forcar) {
     if (perfilSalvando) return false;
-    const alterado = perfilFotoProcessando || perfilNomeInput.value !== perfilEdicaoBase.nome || perfilUsuarioInput.value !== perfilEdicaoBase.username || (fotoPerfilPendente !== undefined && fotoPerfilPendente !== perfilEdicaoBase.foto);
+    const alterado = ivEditorExtrasChanged() || perfilFotoProcessando || perfilNomeInput.value !== perfilEdicaoBase.nome || perfilUsuarioInput.value !== perfilEdicaoBase.username || (fotoPerfilPendente !== undefined && fotoPerfilPendente !== perfilEdicaoBase.foto);
     if (alterado && !window.confirm("Descartar as alterações não salvas?")) return false;
   }
   perfilFotoVersao++;
   perfilFotoProcessando = false;
   btnSalvarPerfil.disabled = false;
   fotoPerfilPendente = undefined;
+  ivResetEditorExtras();
   perfilEditor.close();
   document.body.classList.remove("perfil-editor-aberto");
   perfilEdicaoBase = null;
@@ -1680,7 +1756,7 @@ perfilFotoInput.addEventListener("change", async () => {
   } finally {
     if (versao === perfilFotoVersao) {
       perfilFotoProcessando = false;
-      btnSalvarPerfil.disabled = false;
+      ivProfileSaveState();
       perfilFotoInput.value = "";
     }
   }
@@ -1689,11 +1765,21 @@ perfilRemoverFoto.addEventListener("click", () => {
   if (perfilSalvando) return;
   perfilFotoVersao++;
   perfilFotoProcessando = false;
-  btnSalvarPerfil.disabled = false;
+  ivProfileSaveState();
   fotoPerfilPendente = "";
   perfilFotoInput.value = "";
   atualizarFotoEditor();
   mensagemPerfil("A foto será removida quando você salvar.");
+});
+ivField('iv-profile-bio').addEventListener('input',ivUpdateBioCount);
+ivField('iv-cover-select').addEventListener('click',()=>{if(!perfilSalvando)ivField('iv-cover-file').click();});
+ivField('iv-cover-reset').addEventListener('click',()=>{if(perfilSalvando)return;++ivCoverToken;ivCoverDraft='';ivCoverBusy=false;ivCoverImage(ivField('iv-editor-banner'),'');ivField('iv-cover-file').value='';ivProfileSaveState();mensagemPerfil('A capa verde será restaurada ao salvar.');});
+ivField('iv-cover-file').addEventListener('change',async()=>{
+  const file=ivField('iv-cover-file').files?.[0]; if(!file||perfilSalvando)return;
+  const token=++ivCoverToken;ivCoverBusy=true;ivProfileSaveState();mensagemPerfil('Preparando capa...');
+  try{const data=await ivCompressCover(file);if(token!==ivCoverToken||!perfilEditor.open)return;ivCoverDraft=data;ivCoverImage(ivField('iv-editor-banner'),data);mensagemPerfil('');}
+  catch(err){if(token===ivCoverToken)mensagemPerfil(err.message||'Não foi possível preparar a capa.','erro');}
+  finally{if(token===ivCoverToken){ivCoverBusy=false;ivField('iv-cover-file').value='';ivProfileSaveState();}}
 });
 formPerfil?.addEventListener("submit", async event => {
   event.preventDefault();
@@ -1708,6 +1794,14 @@ formPerfil?.addEventListener("submit", async event => {
   if (!usernameValido(username)) {
     return mensagemPerfil("Use de 3 a 24 caracteres, somente letras minúsculas, números, ponto, _ ou -.", "erro");
   }
+  const bio=ivField('iv-profile-bio').value.trim();
+  const rawInterests=ivField('iv-profile-interests').value.trim();
+  const interestList=rawInterests.split(',').map(s=>s.trim()).filter(Boolean);
+  const linkRaw=ivField('iv-profile-link').value.trim(), link=ivProfileLinkValue(linkRaw);
+  if (bio.length>150 || rawInterests.length>120 || interestList.length>5) return mensagemPerfil('Use até 150 caracteres na bio e 5 interesses (120 caracteres no total).','erro');
+  if (linkRaw && (!link || link.length>200)) return mensagemPerfil('Informe um link HTTPS válido de até 200 caracteres.','erro');
+  const extras={bio,interesses:ivInterests(rawInterests).join(', '),link,capa:ivCoverDraft};
+  if(extras.interesses.length>120)return mensagemPerfil('Reduza o tamanho dos interesses.','erro');
   const fotoFinal = fotoPerfilPendente === undefined
     ? (perfilAtual?.foto || "")
     : fotoPerfilPendente;
@@ -1718,7 +1812,8 @@ formPerfil?.addEventListener("submit", async event => {
     document.getElementById("perfil-escolher-foto").disabled = perfilRemoverFoto.disabled = true;
     btnSalvarPerfil.textContent = "Salvando...";
     mensagemPerfil("");
-    await salvarPerfilNoFirestore(usuario, nomePerfil, username, fotoFinal);
+    for(const id of ['iv-profile-bio','iv-profile-interests','iv-profile-link','iv-cover-select','iv-cover-reset']) ivField(id).disabled=true;
+    await salvarPerfilNoFirestore(usuario, nomePerfil, username, fotoFinal, extras);
     if (auth.currentUser?.uid !== usuario.uid) return;
     await carregarPerfilAtual(usuario);
     if (auth.currentUser?.uid !== usuario.uid) return;
@@ -1736,6 +1831,8 @@ formPerfil?.addEventListener("submit", async event => {
     perfilNomeInput.readOnly = perfilUsuarioInput.readOnly = false;
     document.getElementById("perfil-escolher-foto").disabled = perfilRemoverFoto.disabled = false;
     btnSalvarPerfil.disabled = false;
+    for(const id of ['iv-profile-bio','iv-profile-interests','iv-profile-link','iv-cover-select','iv-cover-reset']) ivField(id).disabled=false;
+    ivProfileSaveState();
     btnSalvarPerfil.textContent = "Salvar alterações";
   }
 });
@@ -4945,6 +5042,7 @@ function publicProfileRender() {
   pp("handle").textContent = handle ? `@${handle}` : "Membro da comunidade";
   pp("toolbar-name").textContent = handle ? `@${handle}` : "Perfil público";
   aplicarAvatar(pp("avatar"), uid, nome);
+  ivRenderDetails("public",perfil); ivShowCover("public",uid,perfil?.capaVersao);
   pp("verified").replaceChildren(); if (uidEhAdminPublico(uid)) pp("verified").append(criarSeloVerificado());
   const membro = perfil?.criadoEm?.toDate?.();
   pp("member").hidden = !membro;

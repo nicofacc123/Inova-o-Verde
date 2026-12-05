@@ -5672,3 +5672,26 @@ button.ig-count{cursor:pointer}button.ig-count:disabled{cursor:default}button.ig
  .dialog-comentarios.comments-keyboard .comentarios-estado-arte {width:54px;height:46px;margin-bottom:0}
  .dialog-comentarios.comments-keyboard .comentarios-estado {min-height:95px;padding:8px;gap:4px}
 }
+
+
+/* Personalização de perfil — mantém o banner padrão na ausência de capa. */
+.public-profile-banner { position:relative; }
+.public-profile-banner .iv-profile-cover { position:absolute; inset:0; width:100%;height:100%;object-fit:cover;object-position:center;display:block; }
+.public-profile-banner .iv-profile-cover[hidden],.iv-profile-details [hidden],.iv-profile-details[hidden]{display:none!important}
+.iv-profile-details{display:grid;gap:7px;margin-top:8px;min-width:0;}
+.ig-name .iv-profile-bio{font-size:14px;line-height:1.5;color:var(--ink);white-space:pre-wrap;margin:0;overflow-wrap:anywhere}
+.iv-profile-interests{display:flex;flex-wrap:wrap;gap:5px;}
+.iv-profile-interests span{background:var(--background);border:1px solid var(--line);border-radius:999px;padding:3px 9px;font:500 11px/1.4 Inter,sans-serif;color:var(--text);max-width:100%;overflow-wrap:anywhere}
+.iv-profile-link{display:block;color:var(--theme-accent,var(--green-700));font-size:13px;font-weight:600;overflow-wrap:anywhere;text-decoration:none}
+.iv-profile-link:hover{text-decoration:underline}
+.iv-profile-extra-heading{display:grid;gap:4px;border-top:1px solid var(--line);padding-top:15px;margin-top:5px}
+.iv-profile-extra-heading strong{font-size:15px}.iv-profile-extra-heading small{color:var(--muted);font-size:12px;line-height:1.4}
+.perfil-form label[for="iv-profile-bio"]{display:flex;justify-content:space-between;gap:10px}
+#iv-bio-count{font-size:12px;font-weight:400;color:var(--muted)}
+#iv-profile-bio{width:100%;resize:vertical;min-height:88px;max-height:220px;border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:10px;padding:11px 13px;font:400 16px/1.45 Inter,sans-serif;box-sizing:border-box}
+#iv-profile-bio:focus{outline:2px solid var(--green-500);outline-offset:-1px}
+.iv-cover-preview{height:auto;aspect-ratio:24/7;border-radius:12px;overflow:hidden;}
+.iv-cover-preview svg{position:absolute;inset:0;}
+.iv-cover-actions{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
+.iv-cover-actions button{min-height:40px;font-size:13px}
+@media(max-width:860px){.ig-name .iv-profile-bio{font-size:13px}.iv-profile-details{margin-top:6px}.iv-cover-actions{justify-content:flex-start}}
