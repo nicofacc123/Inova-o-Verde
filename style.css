@@ -5780,3 +5780,75 @@ button.ig-count{cursor:pointer}button.ig-count:disabled{cursor:default}button.ig
 .ivs-content { z-index:4; pointer-events:none; }
 .ivs-content .ivs-mention { pointer-events:auto; cursor:pointer; }
 .ivs-content .ivs-mention:focus-visible { outline:2px solid #fff; outline-offset:3px; border-radius:3px; }
+
+/* Comunidade desktop — coluna única de conteúdo e navegação compacta. */
+.iv-stories-heading { display: none; }
+@media (min-width: 861px) {
+  html:not([data-theme="dark"]) body[data-active-page="comunidade"] {
+    background: radial-gradient(ellipse at 8% 20%, rgba(42,199,122,.025), transparent 42%), var(--background);
+  }
+  #comunidade .community-desktop-shell {
+    grid-template-columns: minmax(185px, 215px) minmax(0, 530px);
+    gap: clamp(20px, 2.7vw, 32px);
+  }
+  #comunidade .community-main { width: 100%; max-width: 530px; }
+  #comunidade .feed-topo { margin: 0 0 12px; }
+  #comunidade .feed-topo h2 { font-size: 25px; }
+  #comunidade .community-rail {
+    gap: 8px; padding: 2px; scrollbar-width: none;
+    top: calc(var(--community-nav-height, 69px) + 14px);
+  }
+  #comunidade .community-rail::-webkit-scrollbar { display: none; }
+  #comunidade #usuario-logado:not([hidden]) {
+    display: flex; align-items: center; gap: 9px; padding: 11px;
+  }
+  #comunidade #usuario-logado > div { min-width: 0; flex: 1; }
+  #comunidade #usuario-logado small, #comunidade #btn-sair { display: none; }
+  #comunidade #nome-usuario { font-size: 13px; }
+  #comunidade .usuario-logado-nome { font-weight: 700; }
+  #comunidade .usuario-logado-username { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
+  #comunidade #mobile-community-avatar {
+    display: grid; place-items: center; flex: 0 0 34px; width: 34px; height: 34px;
+    overflow: hidden; border-radius: 50%; background: var(--green-100); color: var(--theme-accent,var(--green-800)); font-weight: 750;
+  }
+  #comunidade #mobile-community-avatar img { width: 100%; height: 100%; object-fit: cover; }
+  #comunidade #mobile-community-avatar [hidden] { display: none !important; }
+  #comunidade #mobile-community-profile {
+    display: grid; place-items: center; flex: 0 0 30px; width: 30px; height: 34px;
+    padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--muted); cursor: pointer;
+  }
+  #comunidade #mobile-community-profile:hover { background: var(--green-100); color: var(--theme-accent,var(--green-800)); }
+  #comunidade #mobile-community-profile svg { width: 17px; height: 17px; }
+  #comunidade .btn-publicacao-plus { min-height: 40px; padding-block: 7px !important; }
+  #comunidade .desktop-feed-navigation { padding: 9px; gap: 3px; }
+  #comunidade .desktop-feed-navigation h3 { margin: 3px 7px 4px; font-size: 13px; }
+  #comunidade .filtros-comunidade, #comunidade .feed-controles { gap: 2px; }
+  #comunidade .filtro-post, #comunidade .feed-controles button, #comunidade .iv-search-launch {
+    min-height: 34px; padding: 6px 7px; gap: 8px; font-size: 12px;
+  }
+  #comunidade #feed-todos:not(.iv-reset-needed) { display: none; }
+  #comunidade .feed-controles { padding-top: 5px; }
+  #comunidade .desktop-feed-navigation summary { padding: 6px 7px; }
+  #comunidade #iv-stories, #comunidade #feed-comunidade { width: 100%; max-width: 530px; margin-inline: 0; }
+  #comunidade #iv-stories { border-radius: 12px; margin-bottom: 10px; }
+  #comunidade .iv-stories-heading { display: block; font-size: 12px; font-weight: 700; color: var(--ink); margin: 10px 13px 0; }
+  #comunidade .ivs-strip { gap: 8px; padding: 9px 11px 11px; scrollbar-width: thin; }
+  #comunidade .ivs-item { flex: 0 0 62px; width: 62px; }
+  #comunidade .ivs-ring { width: 51px; height: 51px; padding: 2px; }
+  #comunidade .ivs-name { max-width: 62px; }
+  #comunidade .ivs-avatar { font-size: 17px; }
+  #comunidade .ivs-add { top: 34px; right: 3px; width: 20px; height: 20px; font-size: 15px !important; }
+  /* Sem outros stories, a faixa vira uma única linha de criação/visualização. */
+  #comunidade #iv-stories:has(.ivs-item:only-child) .iv-stories-heading { display: none; }
+  #comunidade .ivs-strip:has(.ivs-item:only-child) { padding: 8px 12px; }
+  #comunidade .ivs-item:only-child { flex: 0 0 auto; width: auto; }
+  #comunidade .ivs-item:only-child .ivs-open { flex-direction: row; gap: 12px; min-height: 45px; padding-right: 5px; }
+  #comunidade .ivs-item:only-child .ivs-ring { width: 44px; height: 44px; }
+  #comunidade .ivs-item:only-child .ivs-name { max-width: none; font-weight: 600; font-size: 12px; }
+  #comunidade .ivs-item:only-child .ivs-add { left: 29px; right: auto; top: 28px; }
+  #comunidade #feed-comunidade { gap: 14px; }
+}
+@media (min-width: 861px) {
+  #comunidade #feed-todos.iv-reset-needed { background: transparent; color: var(--muted); font-weight: 600; }
+  #comunidade #feed-todos.iv-reset-needed:hover { background: var(--theme-subtle,var(--green-50)); color: var(--ink); }
+}

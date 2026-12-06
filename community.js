@@ -2159,6 +2159,7 @@ function atualizarFiltrosFeed() {
   if (statusBusca) statusBusca.textContent = buscaFeed && postsCarregados ? `${visiveis} ${visiveis === 1 ? "publicação encontrada" : "publicações encontradas"}` : "";
   document.getElementById("feed-salvos")?.setAttribute("aria-pressed", String(soSalvos));
   document.getElementById("feed-todos")?.setAttribute("aria-pressed", String(!soSalvos && !temaFeed && !hashtagFeed));
+  document.getElementById("feed-todos")?.classList.toggle("iv-reset-needed", Boolean(soSalvos || temaFeed || hashtagFeed || buscaFeed));
   document.querySelectorAll("[data-tema-feed]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.temaFeed === temaFeed)));
   atualizarAreaHashtags(visiveis);
   document.querySelectorAll("[data-tema-contagem]").forEach(el => {
