@@ -22,7 +22,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Montserrat:wght@700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=993113f8813b">
+  <link rel="stylesheet" href="style.css?v=333d73324514">
 
   <!-- SEO e compartilhamento -->
   <link rel="canonical" href="https://inovacaoverde.com.br/">
@@ -664,6 +664,7 @@
             <p id="perfil-aviso" class="perfil-mensagem ig-status" role="status"></p>
           </div>
         </article>
+          <section class="iv-highlights" id="iv-own-highlights" aria-label="Destaques" hidden><div class="iv-highlights-strip"></div><small class="iv-highlights-note" role="status"></small></section>
         <div class="perfil-colunas">
           <article class="perfil-card perfil-conta" id="ig-account-details" hidden>
             <h3>Minha conta</h3><div class="ig-secondary-stats"><div><strong id="perfil-total-curtidas">—</strong><span>Curtidas recebidas</span></div><div><strong id="perfil-total-comentarios">—</strong><span>Comentários recebidos</span></div></div><div class="perfil-estatisticas-rodape"><small id="perfil-estatisticas-status" role="status"></small><button type="button" id="perfil-atualizar-estatisticas" class="perfil-link"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5M5 9a8 8 0 0 1 13-4l2 7M19 15a8 8 0 0 1-13 4l-2-7"/></svg> Atualizar</button></div>
@@ -696,6 +697,7 @@
               <p id="public-follow-status" class="follow-status ig-status" role="status"></p>
             </div>
           </article>
+          <section class="iv-highlights" id="iv-public-highlights" aria-label="Destaques" hidden><div class="iv-highlights-strip"></div><small class="iv-highlights-note" role="status"></small></section>
           <div class="public-profile-tabs" aria-label="Seções do perfil"><button type="button" id="public-profile-tab-posts" aria-pressed="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18M15 3v18M3 9h18M3 15h18"/></svg><span>Publicações</span></button><button type="button" id="public-profile-tab-about" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7v1"/></svg><span>Sobre</span></button></div>
           <div id="public-profile-post-list" class="public-profile-post-list"></div>
           <button type="button" id="public-profile-more" class="public-profile-button" hidden>Ver mais publicações</button>
@@ -1186,11 +1188,22 @@
     </div>
   </div>
 </dialog>
+<dialog id="iv-share-menu" class="iv-story-dialog iv-create-menu" aria-labelledby="iv-share-title">
+  <header class="ivs-editor-head"><span></span><h2 id="iv-share-title">Compartilhar</h2><button type="button" data-ivs-close aria-label="Fechar">×</button></header>
+  <div class="iv-create-body"><p>Como você quer compartilhar?</p><div class="iv-create-options">
+    <button type="button" id="iv-share-story" class="iv-create-option"><span class="iv-create-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9" stroke-dasharray="8 3"/><path d="M12 8v8M8 12h8"/></svg></span><strong>Adicionar ao story</strong><small>Visível por 24 horas</small></button>
+    <button type="button" id="iv-share-link" class="iv-create-option"><span class="iv-create-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M10 13a4 4 0 0 0 6 .5l4-4a4 4 0 0 0-6-6l-2 2M14 11a4 4 0 0 0-6-.5l-4 4a4 4 0 0 0 6 6l2-2"/></svg></span><strong>Compartilhar link</strong><small>Enviar para outras pessoas</small></button>
+  </div></div>
+</dialog>
+<dialog id="iv-highlight-picker" class="iv-story-dialog iv-create-menu" aria-labelledby="iv-highlight-picker-title">
+  <header class="ivs-editor-head"><span></span><h2 id="iv-highlight-picker-title">Novo destaque</h2><button type="button" data-ivs-close aria-label="Fechar">×</button></header>
+  <div class="iv-create-body"><p id="iv-highlight-picker-hint" role="status"></p><div id="iv-highlight-picker-list" class="iv-highlight-picker-list"></div><button type="button" id="iv-highlight-picker-create" class="btn-comunidade" hidden>Criar story</button></div>
+</dialog>
 <dialog id="iv-story-editor" class="iv-story-dialog iv-story-editor" aria-labelledby="iv-story-editor-title">
   <header class="ivs-editor-head"><span></span><h2 id="iv-story-editor-title">Criar story</h2><button type="button" data-ivs-close aria-label="Fechar">×</button></header>
   <div class="ivs-editor-scroll">
     <div class="ivs-tabs" aria-label="Tipo de story"><button type="button" data-ivs-kind="texto" aria-pressed="true">Texto</button><button type="button" data-ivs-kind="foto" aria-pressed="false">Foto</button></div>
-    <div class="ivs-preview-area"><div id="ivs-preview" class="ivs-preview"><img id="ivs-preview-image" alt="Prévia da foto" hidden><p id="ivs-preview-text">Escreva algo...</p><button id="ivs-pick" type="button" hidden>＋ Adicionar foto</button></div><small class="ivs-preview-hint">Prévia · 24 horas</small></div>
+    <div class="ivs-preview-area"><div id="ivs-preview" class="ivs-preview"><img id="ivs-preview-image" alt="Prévia da foto" hidden><div id="ivs-preview-post" class="ivs-post-slot" hidden></div><p id="ivs-preview-text">Escreva algo...</p><button id="ivs-pick" type="button" hidden>＋ Adicionar foto</button></div><small class="ivs-preview-hint">Prévia · 24 horas</small></div>
     <div class="ivs-controls">
       <input id="ivs-file" type="file" accept="image/*" hidden>
       <div class="ivs-field"><label for="ivs-text" class="ivs-label">Texto <span id="ivs-count">0/200</span></label><textarea id="ivs-text" rows="3" maxlength="200" placeholder="Escreva algo ou use @ para marcar alguém..."></textarea></div>
@@ -1205,15 +1218,45 @@
   <button class="ivs-desktop-close" type="button" data-ivs-close aria-label="Fechar stories">×</button>
   <div class="ivs-side" id="ivs-prev-user" hidden></div>
   <div class="ivs-stage">
-    <div class="ivs-content" id="ivs-content"><img id="ivs-image" alt="Foto do story" hidden><p id="ivs-caption"></p><span id="ivs-loading" role="status">Carregando...</span></div>
-    <div class="ivs-top"><div id="ivs-progress" class="ivs-progress"></div><div class="ivs-identity"><span id="ivs-avatar" class="ivs-avatar"></span><div><strong id="ivs-author"></strong><small id="ivs-time"></small></div><button id="ivs-pause" type="button" aria-label="Pausar">Ⅱ</button><button type="button" data-ivs-close aria-label="Fechar stories">×</button></div></div>
+    <div class="ivs-content" id="ivs-content"><img id="ivs-image" alt="Foto do story" hidden><div id="ivs-view-post" class="ivs-post-slot" hidden></div><p id="ivs-caption"></p><span id="ivs-loading" role="status">Carregando...</span></div>
+    <div class="ivs-top"><div id="ivs-progress" class="ivs-progress"></div><div class="ivs-identity"><span id="ivs-avatar" class="ivs-avatar"></span><div><strong id="ivs-author"></strong><small id="ivs-time"></small></div><button id="ivs-report" type="button" aria-label="Denunciar story" title="Denunciar story" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 21V4m0 1c5-4 9 4 14 0v10c-5 4-9-4-14 0"/></svg></button><button id="ivs-pause" type="button" aria-label="Pausar">Ⅱ</button><button type="button" data-ivs-close aria-label="Fechar stories">×</button></div></div>
     <button type="button" class="ivs-tap ivs-prev" aria-label="Story anterior"></button><button type="button" class="ivs-tap ivs-next" aria-label="Próximo story"></button>
-    <div class="ivs-bottom"><button type="button" id="ivs-views" hidden>Visualizações</button><button type="button" id="ivs-delete" hidden>Excluir</button><span id="ivs-reaction-status" role="status" aria-live="polite"></span><span class="ivs-spacer"></span><button type="button" id="ivs-like" aria-label="Curtir story" aria-pressed="false" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0l-1 1-1-1a5.5 5.5 0 0 0-7.8 7.8l8.8 8.7 8.8-8.7a5.5 5.5 0 0 0 0-7.8Z"/></svg></button></div>
+    <div class="ivs-bottom"><button type="button" id="ivs-views" hidden>Visualizações</button><button type="button" id="ivs-delete" hidden>Excluir</button><button type="button" id="ivs-highlight" hidden>Destacar</button><span id="ivs-reaction-status" role="status" aria-live="polite"></span><span class="ivs-spacer"></span><button type="button" id="ivs-like" aria-label="Curtir story" aria-pressed="false" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0l-1 1-1-1a5.5 5.5 0 0 0-7.8 7.8l8.8 8.7 8.8-8.7a5.5 5.5 0 0 0 0-7.8Z"/></svg></button></div>
+    <section id="ivs-report-panel" class="ivs-report-panel" aria-labelledby="ivs-report-title" hidden>
+      <form id="ivs-report-form" class="ivs-report-card">
+        <div class="ivs-report-head"><h3 id="ivs-report-title">Denunciar story</h3><button type="button" id="ivs-report-close" aria-label="Cancelar denúncia">×</button></div>
+        <p>Por que você está denunciando este story?</p>
+        <div class="ivs-report-reasons">
+          <label><input type="radio" name="reason" value="spam" required> Spam ou golpe</label>
+          <label><input type="radio" name="reason" value="assedio"> Assédio ou discurso de ódio</label>
+          <label><input type="radio" name="reason" value="inadequado"> Conteúdo inadequado</label>
+          <label><input type="radio" name="reason" value="desinformacao"> Informação enganosa</label>
+          <label><input type="radio" name="reason" value="outro"> Outro motivo</label>
+        </div>
+        <label for="ivs-report-detail">Detalhes (opcional)</label><textarea id="ivs-report-detail" maxlength="240" rows="2" placeholder="Acrescente informações…"></textarea>
+        <small>Sua identidade não será revelada ao autor do story.</small>
+        <p id="ivs-report-error" role="status" aria-live="polite"></p>
+        <button id="ivs-report-send" type="submit">Enviar denúncia</button>
+      </form>
+    </section>
+    <section id="ivs-highlight-panel" class="ivs-report-panel" aria-labelledby="ivs-highlight-title" hidden>
+      <form id="ivs-highlight-form" class="ivs-report-card">
+        <div class="ivs-report-head"><h3 id="ivs-highlight-title">Adicionar destaque</h3><button type="button" id="ivs-highlight-close" aria-label="Fechar">×</button></div>
+        <p>Escolha um nome existente ou crie um novo grupo.</p>
+        <label for="ivs-highlight-name">Nome do destaque</label>
+        <input id="ivs-highlight-name" maxlength="24" list="ivs-highlight-options" placeholder="Ex.: Projetos" required autocomplete="off">
+        <datalist id="ivs-highlight-options"></datalist><div id="ivs-highlight-choices" class="iv-highlight-choices"></div>
+        <small>O story ficará público no perfil mesmo após 24 horas.</small>
+        <p id="ivs-highlight-error" role="status"></p>
+        <button type="submit" id="ivs-highlight-save">Salvar destaque</button>
+        <button type="button" id="ivs-highlight-remove" hidden>Retirar dos destaques</button>
+      </form>
+    </section>
     <section id="ivs-view-list" hidden><header><strong>Visualizações</strong><button type="button" id="ivs-views-close" aria-label="Fechar lista">×</button></header><p id="ivs-view-count"></p><div id="ivs-view-people"></div></section>
   </div>
   <div class="ivs-side" id="ivs-next-user" hidden></div>
 </dialog>
 
-  <script type="module" src="community.js?v=62f5fb56b3e0"></script>
+  <script type="module" src="community.js?v=6f536875783b"></script>
 </body>
 </html>
