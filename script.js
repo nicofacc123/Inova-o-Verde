@@ -14,11 +14,16 @@ function applyTheme(theme) {
     button.title = theme === 'dark' ? 'Ativar modo claro' : 'Ativar modo escuro';
   }
 }
-function toggleTheme() {
-  preferredTheme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
-  applyTheme(preferredTheme);
-  try { localStorage.setItem('inovacao-verde-theme', preferredTheme); } catch (_) {}
+function setThemePreference(theme) {
+  if (!['system','light','dark'].includes(theme)) return;
+  preferredTheme = theme === 'system' ? null : theme;
+  applyTheme(preferredTheme || (themeMedia.matches ? 'dark' : 'light'));
+  try { if (preferredTheme) localStorage.setItem('inovacao-verde-theme', preferredTheme); else localStorage.removeItem('inovacao-verde-theme'); } catch (_) {}
+  document.dispatchEvent(new Event('site:themepreference'));
 }
+window.ivGetThemePreference = () => preferredTheme || 'system';
+window.ivSetThemePreference = setThemePreference;
+function toggleTheme() { setThemePreference(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'); }
 function syncSystemTheme(event) {
   if (!preferredTheme) applyTheme(event.matches ? 'dark' : 'light');
 }
@@ -53,6 +58,7 @@ function closeMobilePanels(restoreFocus = false) {
 }
 function resolvePageId(id) {
   if (id === "buscar" || id.startsWith("post-") || id.startsWith("hashtag/")) return "comunidade";
+  if (id.startsWith("configuracoes/")) return "configuracoes";
   if (id.startsWith("perfil/")) return "perfil-publico";
   return ({ noticias: "home", links: "praticas" })[id] || id;
 }
@@ -87,6 +93,8 @@ function showPage(pageId, updateHash = true, scroll = true) {
     if (active) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   });
+  if (pageId === "configuracoes") document.getElementById("mobile-page-label").textContent = "Configurações";
+  if (target.classList.contains("iv-legal-page")) document.getElementById("mobile-page-label").textContent = "Documentos legais";
   if (pageId === "perfil") document.getElementById("mobile-page-label").textContent = "Meu perfil";
   if (pageId === "perfil-publico") document.getElementById("mobile-page-label").textContent = "Perfil público";
   if (updateHash && window.location.hash !== `#${requestedId}`) {
@@ -94,12 +102,12 @@ function showPage(pageId, updateHash = true, scroll = true) {
     else history.pushState(null, "", `#${requestedId}`);
   }
   closeMobilePanels();
-  document.dispatchEvent(new CustomEvent("site:pagechange", { detail: { page: pageId } }));
+  document.dispatchEvent(new CustomEvent("site:pagechange", { detail: { page: pageId, route: requestedId } }));
   if (!scroll) return;
   const navHeight = document.querySelector(".nav-shell")?.offsetHeight || 0;
   const scrollTarget = document.getElementById(requestedId) || target;
   const mobile = window.innerWidth <= MOBILE_MENU_BREAKPOINT;
-  const top = (pageId === "perfil-publico" || pageId === "perfil" || (mobile && requestedId === pageId))
+  const top = (pageId === "perfil-publico" || pageId === "perfil" || pageId === "configuracoes" || target.classList.contains("iv-legal-page") || (mobile && requestedId === pageId))
     ? 0
     : scrollTarget.getBoundingClientRect().top + window.scrollY - navHeight - 16;
   const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches || window.innerWidth <= MOBILE_MENU_BREAKPOINT;

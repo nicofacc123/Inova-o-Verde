@@ -8,7 +8,11 @@ import {
   signOut,
   onAuthStateChanged,
   updateProfile,
-  deleteUser
+  deleteUser,
+  EmailAuthProvider,
+  reauthenticateWithCredential,
+  updatePassword,
+  verifyBeforeUpdateEmail
 } from "https://www.gstatic.com/firebasejs/12.18.0/firebase-auth.js";
 import {
   getFirestore,
@@ -28,7 +32,10 @@ import {
   writeBatch,
   Timestamp,
   limit,
-  getDocFromServer
+  getDocFromServer,
+  getDocsFromServer,
+  documentId,
+  startAfter
 } from "https://www.gstatic.com/firebasejs/12.18.0/firebase-firestore.js";
 
 // --- Configuração do Firebase ---
@@ -45,6 +52,9 @@ const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);
 auth.languageCode = "pt-BR";
+let ivBlockOwner='', ivBlockOut=new Set(), ivBlockIn=new Set(), ivBlockStops=[], ivBlockReady=false, ivBlockError=false, ivBlockEpoch=0, ivBlockBusy=false;
+function ivBlocked(uid){return Boolean(uid && auth.currentUser?.uid===ivBlockOwner && (ivBlockOut.has(uid)||ivBlockIn.has(uid)));}
+
 
 const ADMIN_LOGIN_MAP = {
   "NV-R9Y8J9": { email: "admin.nicolas@inovacaoverde.app", nome: "Nícolas" },
@@ -54,8 +64,19 @@ const ADMIN_LOGIN_MAP = {
 const ADMIN_EMAILS = new Set(
   Object.values(ADMIN_LOGIN_MAP).map(admin => admin.email.toLowerCase())
 );
+let ivAdminAuthorizedUid = '';
+async function ivConfirmAdmin(usuario) {
+  const uid = usuario?.uid || '';
+  if (!uid || !ADMIN_EMAILS.has(String(usuario.email || '').toLowerCase())) return false;
+  try {
+    const role = await getDocFromServer(doc(db, 'adminRoles', uid));
+    if (auth.currentUser?.uid !== uid) return false;
+    ivAdminAuthorizedUid = role.exists() && role.data().enabled === true ? uid : '';
+    return ivAdminAuthorizedUid === uid;
+  } catch (_) { if (auth.currentUser?.uid === uid) ivAdminAuthorizedUid = ''; return false; }
+}
 function obterAdminAtual(usuario = auth.currentUser) {
-  if (!usuario?.email) return null;
+  if (!usuario?.email || usuario.uid !== ivAdminAuthorizedUid) return null;
   const email = usuario.email.toLowerCase();
   if (!ADMIN_EMAILS.has(email)) return null;
   const entrada = Object.entries(ADMIN_LOGIN_MAP)
@@ -136,6 +157,10 @@ let perfilSalvando = false;
 let ivCoverDraft, ivCoverBusy = false, ivCoverToken = 0;
 const ivCoverCache = new Map();
 const ivField = id => document.getElementById(id);
+function ivNewsLink(value) {
+  if (typeof value !== 'string' || value.length > 500 || /\s/.test(value)) return '';
+  try { const url = new URL(value); return ['https:','http:'].includes(url.protocol) && url.hostname && !url.username && !url.password ? url.href : ''; } catch { return ''; }
+}
 function ivProfileLinkValue(value) {
   const text = String(value || '').trim();
   if (!text || text.length > 200 || /\s/.test(text)) return '';
@@ -222,6 +247,7 @@ forcarUsernameMinusculo(perfilUsuarioInput);
 // --- Estado e ciclo de vida da comunidade ---
 let ordenacaoAtual = "recentes";
 let postsSalvos = [];
+const ivPrivateSettings={uid:'',busy:false,epoch:0};
 const unsubscribeReacoes = new Map();
 const unsubscribeContagemComentarios = new Map();
 const cardsPorPost = new Map();
@@ -239,6 +265,19 @@ let perfilAtual = null;
 let fotoPerfilPendente = undefined;
 let notificacoesAtuais = [];
 let followNotifications = [];
+const ivRequests = {uid:'',epoch:0,stops:[],in:new Map(),out:new Map(),ready:{in:false,out:false},error:{in:false,out:false},busy:new Set(),tab:'in'};
+const ivNotifyKeys = ['likes','comments','mentions','followers','stories'];
+const ivNotifyTypes = Object.freeze({curtida_post:'likes',curtida_comentario:'likes',curtida_resposta:'likes',comentario_post:'comments',resposta_comentario:'comments',mencao:'mentions',mencao_story:'mentions',novo_seguidor:'followers',solicitacao_aceita:'followers',curtida_story:'stories'});
+const ivNotifyDefaults = () => Object.fromEntries(ivNotifyKeys.map(key=>[key,true]));
+const ivNotify = {uid:'',epoch:0,stop:null,ready:false,busy:false,error:false,values:ivNotifyDefaults()};
+function ivNotifyVisible(item){
+  if(!auth.currentUser || ivNotify.uid!==auth.currentUser.uid)return false;
+  if(item.tipo==='aviso_admin')return true;
+  if(!ivNotify.ready)return false;
+  const key=ivNotifyTypes[item.tipo];
+  return !ivBlocked(item.atorUid) && (!ivNotifyKeys.includes(key)||ivNotify.values[key]!==false);
+}
+
 let stopFollowNotifications = null;
 let unsubscribeNotificacoes = null;
 const unsubscribeCurtidasItens = new Map();
@@ -493,6 +532,7 @@ function atualizarInterfacePerfil(usuario = auth.currentUser) {
   if (perfilConteudo) perfilConteudo.hidden = !logado;
   if (!logado) {
     fecharEditorPerfil(true);
+    ivSettingsIdentity(null);
     atualizarAtividadesPerfil();
     if (perfilAtalhoImg) perfilAtalhoImg.hidden = true;
     if (perfilAtalhoInicial) {
@@ -515,6 +555,7 @@ function atualizarInterfacePerfil(usuario = auth.currentUser) {
     perfilUsernameExibicao.textContent = username ? `@${username}` : "@usuario";
   }
   if (perfilEmail) perfilEmail.textContent = usuario.email || "";
+  ivSettingsIdentity(usuario, nome, username, foto);
   if (!perfilEditor.open) {
     perfilNomeInput.value = nome;
     perfilUsuarioInput.value = username;
@@ -549,7 +590,7 @@ async function criarNotificacao({
   if (
     !usuario?.uid ||
     !destinatarioUid ||
-    destinatarioUid === usuario.uid
+    destinatarioUid === usuario.uid || ivBlocked(destinatarioUid)
   ) {
     return;
   }
@@ -604,6 +645,7 @@ function textoDaNotificacao(notificacao) {
   }
   const textos = {
     novo_seguidor: `${nomeAtor} começou a seguir você.`,
+    solicitacao_aceita: `${nomeAtor} aceitou sua solicitação para seguir.`,
     mencao: `${nomeAtor} mencionou você ${notificacao.respostaId ? "em uma resposta" : notificacao.comentarioId ? "em um comentário" : "em uma publicação"}.`,
     curtida_post: `${nomeAtor} curtiu sua publicação.`,
     curtida_story: `${nomeAtor} curtiu seu story.`,
@@ -619,7 +661,7 @@ function abrirDestinoNotificacao(notificacao) {
   notificacoesPainel.hidden = true;
   notificacoesBotao.setAttribute("aria-expanded", "false");
   if (["curtida_story", "mencao_story"].includes(notificacao.tipo)) { window.ivOpenStoryNotification?.(notificacao); return; }
-  if (notificacao.tipo === "novo_seguidor") { window.showPage?.(publicProfileLink(notificacao.atorUid)); return; }
+  if (["novo_seguidor","solicitacao_aceita"].includes(notificacao.tipo)) { window.showPage?.(publicProfileLink(notificacao.atorUid)); return; }
   if (notificacao.tipo === "mencao" && notificacao.postId) { window.showPage?.(`post-${notificacao.postId}`); abrirPostCompartilhado(); return; }
   if (notificacao.tipo === "aviso_admin" && !notificacao.postId) {
     return;
@@ -644,13 +686,15 @@ function renderizarNotificacoes() {
   if (!notificacoesLista) return;
   notificacoesLista.replaceChildren();
   const ordenadas = [...notificacoesAtuais, ...followNotifications]
+    .filter(ivNotifyVisible)
     .sort((a, b) => {
       const ta = a.criadoEm?.toMillis?.() || 0;
       const tb = b.criadoEm?.toMillis?.() || 0;
       return tb - ta;
     })
     .slice(0, 40);
-  const naoLidas = ordenadas.filter(item => !item.lida).length;
+  const pendingCount=ivRequestsNotice();
+  const naoLidas = ordenadas.filter(item => !item.lida).length+pendingCount;
   if (notificacoesBadge) {
     notificacoesBadge.hidden = naoLidas === 0;
     notificacoesBadge.textContent = naoLidas > 99 ? "99+" : String(naoLidas);
@@ -658,7 +702,7 @@ function renderizarNotificacoes() {
   if (ordenadas.length === 0) {
     const vazio = document.createElement("p");
     vazio.className = "notificacoes-vazio";
-    vazio.textContent = "Nenhuma notificação ainda.";
+    vazio.textContent = auth.currentUser && !ivNotify.ready ? (ivNotify.error ? "Não foi possível carregar suas preferências. Confira as configurações." : "Carregando notificações…") : pendingCount?"Nenhuma outra notificação para exibir.":"Nenhuma notificação para exibir.";
     notificacoesLista.appendChild(vazio);
     return;
   }
@@ -721,6 +765,8 @@ function iniciarNotificacoes(usuario) {
   }
   notificacoesAtuais = [];
   stopFollowNotifications?.(); stopFollowNotifications = null; followNotifications = [];
+  ivNotifyStart(usuario);
+  renderizarNotificacoes();
   if (!usuario?.uid) {
     if (notificacoesWrap) {
       notificacoesWrap.hidden = true;
@@ -743,6 +789,7 @@ function iniciarNotificacoes(usuario) {
   unsubscribeNotificacoes = onSnapshot(
     collection(db, "notificacoes", usuario.uid, "itens"),
     snapshot => {
+      if (auth.currentUser?.uid !== usuario.uid) return;
       notificacoesAtuais = snapshot.docs.map(item => ({
         id: item.id,
         ...item.data()
@@ -755,7 +802,7 @@ function iniciarNotificacoes(usuario) {
 async function marcarTodasNotificacoesComoLidas() {
   const usuario = auth.currentUser;
   if (!usuario?.uid) return;
-  const pendentes = [...notificacoesAtuais, ...followNotifications].filter(item => !item.lida);
+  const pendentes = [...notificacoesAtuais, ...followNotifications].filter(item => !item.lida && ivNotifyVisible(item));
   await Promise.all(
     pendentes.map(item =>
       setDoc(
@@ -1040,6 +1087,7 @@ areaAuth.addEventListener("close", () => {
     // Não conserva senhas após fechar a janela.
     document.getElementById("login-senha").value = "";
     cadastroSenha.value = "";
+    document.getElementById("cadastro-termos").checked = false;
     mostrarEtapaCadastro(1, false);
     reiniciarRecuperacao();
   }
@@ -1170,8 +1218,17 @@ formCadastro.addEventListener("submit", async (event) => {
     erroEtapaCadastro(3, "Digite um e-mail válido.", cadastroEmail);
     return;
   }
+  if (ADMIN_EMAILS.has(email.toLowerCase())) {
+    erroEtapaCadastro(3, "Este endereço é reservado.", cadastroEmail);
+    return;
+  }
   if (senha.length < 6) {
     erroEtapaCadastro(3, "Crie uma senha com pelo menos 6 caracteres.", cadastroSenha);
+    return;
+  }
+  const aceiteTermos = document.getElementById("cadastro-termos");
+  if (!aceiteTermos.checked) {
+    erroEtapaCadastro(3, "Leia e aceite os termos e diretrizes e confirme a ciência da política de privacidade.", aceiteTermos);
     return;
   }
   definirEnvioAuth(true);
@@ -1316,22 +1373,25 @@ document.getElementById("btn-sair").addEventListener("click", async () => {
   mostrarMensagem("Você saiu da sua conta.");
 });
 onAuthStateChanged(auth, async usuario => {
+  authResolvido=false;ivRequestsStart(null);ivPrivacyRefresh();
+  ivAdminAuthorizedUid='';
+  await ivConfirmAdmin(usuario);
+  if ((auth.currentUser?.uid || null) !== (usuario?.uid || null)) return;
+  if(!usuarioEhAdmin(usuario)||ivAdminSession!==(usuario?.uid||'')){ivAdminSession=usuario?.uid||'';ivAdminPosts=[];adminDadosCache.publicacoes=[];adminDadosCache.denuncias=[];adminDadosCache.usuarios=[];adminDenunciasCarregadas=false;}
+  if(ivNotify.uid !== (usuario?.uid||'')) {
+    ivNotifyStart(null); notificacoesAtuais=[]; followNotifications=[]; renderizarNotificacoes();
+  }
   await carregarPerfilAtual(usuario);
   if ((auth.currentUser?.uid || null) !== (usuario?.uid || null)) return;
   authResolvido = true;
+  ivBlockStart(usuario);
   atualizarInterfaceUsuario(usuario);
   publicProfileRender();
   followStartOwn(usuario);
+  ivRequestsStart(usuario);
+  ivPrivacyRefresh();
   atualizarPainelAdmin(usuario);
   iniciarNotificacoes(usuario);
-  const adminAtual = obterAdminAtual(usuario);
-  if (adminAtual && usuario?.uid) {
-    try {
-      await setDoc(doc(db, "adminsPublicos", usuario.uid), { nome: adminAtual.nome, atualizadoEm: serverTimestamp() }, { merge: true });
-    } catch (erro) {
-      console.error("Erro ao registrar administrador verificado:", erro);
-    }
-  }
   window.setTimeout(() => {
     comentariosAbertos.forEach((elemento, postId) => {
       if (elemento?.isConnected) carregarComentarios(postId, elemento);
@@ -1392,28 +1452,37 @@ onSnapshot(collection(db, "usuarios"), snapshot => {
     atualizarInterfacePerfil(auth.currentUser);
     if (!criarPublicacao.hidden) atualizarAutorComposer();
   }
+  ivPrivacyRefresh();
   renderizarNotificacoes();
   agendarRenderPosts();
+  ivCommentSyncDialog(dialogComentarios);
   comentariosAbertos.forEach((elemento, postId) => {
     if (elemento?.isConnected) carregarComentarios(postId, elemento);
   });
   publicProfileRender();
   followRenderDialog();
   ivSearchRender();
-}, erro => { publicProfileUsersReady = true; publicProfileUsersError = true; publicProfileRender(); ivSearchRender(); console.error("Erro ao carregar perfis:", erro); });
+  ivBlockRender();ivRequestsRender();
+}, erro => { publicProfileUsersReady = true; publicProfileUsersError = true; ivPrivacyRefresh(); publicProfileRender(); ivSearchRender(); console.error("Erro ao carregar perfis:", erro); });
 
-onSnapshot(collection(db, "adminsPublicos"), snapshot => {
+onSnapshot(collection(db, "adminRoles"), {includeMetadataChanges:true}, snapshot => {
   adminUidsPublicos.clear();
-  snapshot.forEach(item => adminUidsPublicos.add(item.id));
+  if(!snapshot.metadata.fromCache) snapshot.forEach(item => { if(item.data().enabled === true) adminUidsPublicos.add(item.id); });
+  if(!snapshot.metadata.fromCache && ivAdminAuthorizedUid && !adminUidsPublicos.has(ivAdminAuthorizedUid)) {
+    ivAdminAuthorizedUid='';ivAdminPosts=[];adminDadosCache.publicacoes=[];adminDadosCache.denuncias=[];adminDadosCache.usuarios=[];adminDenunciasCarregadas=false;
+    atualizarPainelAdmin(auth.currentUser);atualizarInterfaceUsuario(auth.currentUser);
+  }
   publicProfileRender();
   agendarRenderPosts();
   comentariosAbertos.forEach((elemento, postId) => {
     if (elemento?.isConnected) carregarComentarios(postId, elemento);
   });
 }, erro => {
+  adminUidsPublicos.clear();
   console.error("Erro ao carregar administradores verificados:", erro);
 });
 function usuarioPodeInteragir() {
+  if (ivAccountDeletion.isBusy()) return false;
   const usuario = auth.currentUser;
   if (!usuario) {
     fecharComentariosAtivos();
@@ -1956,7 +2025,7 @@ function atualizarAtividadesPerfil(forcar = false) {
     for (const id of ["posts", "curtidas", "comentarios"]) document.getElementById(`perfil-total-${id}`).textContent = "—";
     perfilStatsStatus.textContent = "";
   }
-  if (!uid || !document.getElementById("perfil").classList.contains("active") || !postsCarregados) return;
+  if (!uid || !(document.getElementById("perfil").classList.contains("active") || (document.body.dataset.activePage === "configuracoes" && !document.querySelector('[data-iv-settings-panel="atividade"]').hidden)) || !postsCarregados) return;
   const posts = postsDoPerfil();
   renderizarPostsPerfil(posts);
   document.getElementById("perfil-total-posts").textContent = String(posts.length);
@@ -1996,7 +2065,9 @@ function atualizarAtividadesPerfil(forcar = false) {
 perfilMaisPosts.addEventListener("click", () => { perfilPostsLimite += 5; renderizarPostsPerfil(postsDoPerfil()); });
 document.getElementById("perfil-atualizar-estatisticas").addEventListener("click", () => atualizarAtividadesPerfil(true));
 document.getElementById("perfil-sair").addEventListener("click", async () => {
-  try { await signOut(auth); } catch (erro) { perfilAviso.textContent = "Não foi possível sair. Tente novamente."; }
+  const button = document.getElementById("perfil-sair");
+  button.disabled = true;
+  try { await signOut(auth); if (document.body.dataset.activePage === "configuracoes") window.showPage?.("perfil"); } catch (erro) { document.getElementById("iv-settings-error").textContent = "Não foi possível sair. Tente novamente."; } finally { button.disabled = false; }
 });
 perfilAdmin.addEventListener("click", () => { if (usuarioEhAdmin()) abrirAdminModal(); });
 document.addEventListener("site:pagechange", event => {
@@ -2079,6 +2150,7 @@ function indexarHashtags() {
   if (hashtagIndexSource === postsSalvos) return hashtagIndex;
   hashtagIndexSource = postsSalvos; hashtagIndex = new Map(); hashtagsByPost = new Map();
   for (const post of postsSalvos) {
+    if(ivBlocked(post.uid))continue;
     const tags = new Map(tokensHashtag(`${post.titulo || ""}\n${post.texto || ""}`).map(t=>[t.tag,t.literal]));
     hashtagsByPost.set(post.id,new Set(tags.keys()));
     for (const [tag,literal] of tags) {
@@ -2150,7 +2222,7 @@ function atualizarFiltrosFeed() {
     const autorPost = normalizarBuscaFeed(`${obterNomePorUid(post.uid, post.autor || "")} ${obterUsernamePorUid(post.uid, "")}`);
     const tags=hashtagsByPost.get(post.id)||new Set();
     const correspondeBusca = termosTexto.every(termo => `${textoPost} ${autorPost}`.includes(termo)) && termosTags.every(termo=>[...tags].some(tag=>normalizarBuscaFeed(tag).startsWith(normalizarBuscaFeed(termo))));
-    card.hidden = Boolean((ordenacaoAtual === "seguindo" && (!followOwnReady || followOwner !== auth.currentUser?.uid || !followOwn.has(post.uid))) || (soSalvos && !salvo) || (temaFeed && !textoPost.includes(normalizarBuscaFeed(temaFeed))) || (hashtagFeed && !tags.has(hashtagFeed)) || !correspondeBusca);
+    card.hidden = Boolean(ivBlocked(post.uid) || (ordenacaoAtual === "seguindo" && (!followOwnReady || followOwner !== auth.currentUser?.uid || !followOwn.has(post.uid))) || (soSalvos && !salvo) || (temaFeed && !textoPost.includes(normalizarBuscaFeed(temaFeed))) || (hashtagFeed && !tags.has(hashtagFeed)) || !correspondeBusca);
     if (!card.hidden) visiveis++;
   }
   const estado = document.getElementById("feed-filtro-vazio");
@@ -2189,15 +2261,16 @@ function abrirPostCompartilhado() {
   if (ultimoLinkPost === hash || !postsCarregados) return;
   const card = document.getElementById(hash.slice(1));
   ultimoLinkPost = hash;
-  if (!card) { mostrarMensagem("Esta publicação não está disponível.", "aviso"); return; }
+  if (!card || ivBlocked(postsSalvos.find(p=>p.id===hash.slice(6))?.uid)) { mostrarMensagem("Esta publicação não está disponível.", "aviso"); return; }
   soSalvos = false; temaFeed = ""; limparBuscaFeed(); followResetFeed(); atualizarFiltrosFeed();
   card.scrollIntoView({block: "center", behavior: "instant"});
   card.classList.add("post-destaque-notificacao");
   setTimeout(() => card.classList.remove("post-destaque-notificacao"), 1800);
 }
 function ivSharedPostCard(post, onOpen=null) {
+  if(post && !ivPrivacyAllowed(post.uid) && (!usuarioEhAdmin()||onOpen))post=null;
   const card=document.createElement(onOpen && post?'button':'div');
-  card.className='ivs-post-card';
+  card.className='ivs-post-card';if(post)card.dataset.ivSharedOwner=post.uid;
   if(onOpen && post){card.type='button';card.setAttribute('aria-label','Abrir publicação original');card.addEventListener('click',onOpen);}
   const add=(tag,cls,text)=>{const node=document.createElement(tag);node.className=cls;if(text!==undefined)node.textContent=text;return node;};
   if(!post){card.append(add('strong','ivs-post-title','Publicação indisponível'),add('small','ivs-post-excerpt','A publicação original não está mais disponível.'));return card;}
@@ -2235,20 +2308,47 @@ filtrosComunidade?.addEventListener("click", event => {
   reordenarCards(); atualizarFiltrosFeed();
 });
 
-const consultaPosts = query(collection(db, "posts"), orderBy("criadoEm", "desc"));
-onSnapshot(consultaPosts, snapshot => {
-  postsCarregados = true; publicProfilePostsError = false;
-  postsSalvos = snapshot.docs.map(item => ({ id: item.id, ...item.data() }));
-  atualizarAtividadesPerfil();
-  agendarRenderPosts();
-  publicProfileRender();
-  ivSearchRender();
-}, erro => {
-  publicProfilePostsError = true; publicProfileRender(); ivSearchRender();
-  console.error("Erro ao carregar feed:", erro);
-  if (!cardsPorPost.size) feed.textContent = "Não foi possível carregar as publicações. Tente novamente mais tarde.";
-  if (!postsCarregados) perfilListaPosts.textContent = "Não foi possível carregar suas publicações.";
-});
+// Firestore rules are not filters: subscribe only to permitted author IDs.
+const ivPostSubscriptions = new Map();
+let ivPrivacySession = '', ivPrivacyInitialized = false;
+function ivIsPrivate(uid){return perfisUsuarios.get(uid)?.privateAccount===true;}
+function ivPrivacyAllowed(uid){
+  if(!uid||ivBlocked(uid))return false;
+  const me=auth.currentUser?.uid;
+  if(me===uid)return true;
+  if(!publicProfileUsersReady||publicProfileUsersError||!perfisUsuarios.has(uid))return false;
+  return !ivIsPrivate(uid)||(!!me&&followOwner===me&&followOwnReady&&!followOwnError&&followOwn.has(uid));
+}
+function ivAllowedAuthors(){return [...new Set([...perfisUsuarios.keys(),auth.currentUser?.uid].filter(Boolean))].filter(ivPrivacyAllowed);}
+function ivCloseSubscriptions(map){for(const e of map.values())e.stop?.();map.clear();}
+function ivSyncAuthors(map,ids,makeQuery,onChange){
+  const wanted=new Set(ids);let changed=false;
+  for(const [uid,e] of map)if(!wanted.has(uid)){e.stop?.();map.delete(uid);changed=true;}
+  for(const uid of wanted){if(map.has(uid))continue;const e={rows:[],ready:false,error:false,stop:null};map.set(uid,e);changed=true;
+    e.stop=onSnapshot(makeQuery(uid),{includeMetadataChanges:true},snap=>{
+      if(map.get(uid)!==e)return;
+      // Do not display cached results before the server confirms this session's access.
+      if(snap.metadata.fromCache){if(e.ready){e.rows=[];e.ready=false;onChange();}return;}
+      e.rows=snap.docs.map(d=>({id:d.id,...d.data()}));e.ready=true;e.error=false;onChange();
+    },err=>{if(map.get(uid)!==e)return;e.rows=[];e.ready=true;e.error=true;console.warn('Consulta por autor:',err.code);onChange();});
+  }
+  if(changed)onChange();
+}
+function ivPublishPosts(){
+  postsSalvos=[...ivPostSubscriptions.values()].flatMap(e=>e.rows).filter(p=>ivPrivacyAllowed(p.uid)).sort((a,b)=>(b.criadoEm?.toMillis?.()||0)-(a.criadoEm?.toMillis?.()||0));
+  // Immediately remove revoked items from the DOM and close their comment dialogs.
+  const allowed=new Set(postsSalvos.map(p=>p.id));for(const id of cardsPorPost.keys())if(!allowed.has(id)){liberarCardPost(id);estatisticasPosts.delete(id);}
+  postsCarregados=publicProfileUsersReady&&[...ivPostSubscriptions.values()].every(e=>e.ready);
+  publicProfilePostsError=publicProfileUsersError||[...ivPostSubscriptions.values()].some(e=>e.error);
+  atualizarAtividadesPerfil();agendarRenderPosts();publicProfileRender();ivSearchRender();
+}
+function ivPrivacyRefresh(){
+  const session=auth.currentUser?.uid||'guest';
+  if(!ivPrivacyInitialized||ivPrivacySession!==session){ivPrivacyInitialized=true;ivPrivacySession=session;ivCloseSubscriptions(ivPostSubscriptions);ivPublishPosts();}
+  if(!authResolvido||!publicProfileUsersReady||publicProfileUsersError){ivCloseSubscriptions(ivPostSubscriptions);ivPublishPosts();window.ivPrivateStoriesRefresh?.();return;}
+  ivSyncAuthors(ivPostSubscriptions,ivAllowedAuthors(),uid=>query(collection(db,'posts'),where('uid','==',uid)),ivPublishPosts);
+  window.ivPrivateStoriesRefresh?.();
+}
 // Cada publicação é dona das suas próprias consultas e elementos.
 function liberarCardPost(postId) {
   const dialog = cardsPorPost.get(postId)?.card.querySelector(".dialog-comentarios");
@@ -2343,10 +2443,10 @@ function renderizarPosts() {
     if (!feed.querySelector(".feed-vazio") || feed.querySelector(".feed-skeleton")) {
       const vazio = document.createElement("div");
       vazio.className = "feed-vazio";
-      vazio.textContent = "Nenhuma publicação encontrada.";
+      vazio.textContent = publicProfilePostsError ? "Não foi possível carregar algumas publicações. Confira as regras do Firebase." : "Nenhuma publicação encontrada.";
       feed.replaceChildren(vazio);
     } else {
-      feed.querySelector(".feed-vazio").textContent = "Nenhuma publicação encontrada.";
+      feed.querySelector(".feed-vazio").textContent = publicProfilePostsError ? "Não foi possível carregar algumas publicações. Confira as regras do Firebase." : "Nenhuma publicação encontrada.";
     }
     atualizarFiltrosFeed();
     return;
@@ -2726,6 +2826,7 @@ function criarCardPost(post) {
     document.body.classList.add("comentarios-dialog-aberto");
     btnComentar.setAttribute("aria-expanded", "true");
     comentariosAbertos.set(post.id, lista);
+    ivCommentSyncDialog(areaComentarios);
     await carregarComentarios(post.id, lista);
   });
   areaComentarios.addEventListener("close", () => {
@@ -2746,6 +2847,7 @@ function criarCardPost(post) {
   if (auth.currentUser) {
     const formulario = document.createElement("form");
     formulario.className = "form-comentario";
+    formulario.dataset.ivCommentComposer = "true";
     const input = document.createElement("input");
     input.type = "text";
     input.maxLength = 500;
@@ -2770,15 +2872,17 @@ function criarCardPost(post) {
     input.addEventListener("input", atualizarEnvio);
     atualizarEnvio();
     const sugestoes = instalarMencoes(input);
+    sugestoes.dataset.ivCommentSuggestions = "true";
     areaComentarios.appendChild(sugestoes);
     formulario.addEventListener("submit", async event => {
       event.preventDefault();
-      if (botao.disabled || !usuarioPodeInteragir()) return;
+      if (botao.disabled || !usuarioPodeInteragir() || !ivCommentAccess(post.uid).allowed) return;
       const comentario = input.value.trim();
       if (!comentario) return;
       botao.disabled = true;
       try {
         const usuario = auth.currentUser;
+        await ivCommentVerify(post.uid, usuario.uid);
         const comentarioRef = await criarComMencoes(
           collection(db, "posts", post.id, "comentarios"),
           {
@@ -2808,6 +2912,12 @@ function criarCardPost(post) {
       } finally { botao.disabled = false; }
     });
     areaComentarios.appendChild(formulario);
+    const avisoPrivacidade = document.createElement("p");
+    avisoPrivacidade.className = "comentario-bloqueado iv-comment-notice";
+    avisoPrivacidade.dataset.ivCommentNotice = "true";
+    avisoPrivacidade.setAttribute("role", "status");
+    avisoPrivacidade.hidden = true;
+    areaComentarios.appendChild(avisoPrivacidade);
   } else {
     const aviso = document.createElement("p");
     aviso.className = "comentario-bloqueado";
@@ -2820,7 +2930,9 @@ function criarCardPost(post) {
     aviso.append(entrar);
     areaComentarios.appendChild(aviso);
   }
+  areaComentarios.dataset.ivCommentOwner = post.uid || "";
   card.appendChild(areaComentarios);
+  ivCommentSyncDialog(areaComentarios);
   return card;
 }
 // --- Votação e contagem de comentários ---
@@ -3225,7 +3337,7 @@ async function carregarRespostasDoComentario(
     const respostas = resultado.docs.map(item => ({
       id: item.id,
       ...item.data()
-    }));
+    })).filter(x=>!ivBlocked(x.uid));
     respostas.sort((a, b) => {
       const ta = a.criadoEm?.toMillis?.() || 0;
       const tb = b.criadoEm?.toMillis?.() || 0;
@@ -3286,7 +3398,8 @@ async function carregarRespostasDoComentario(
             resposta.uid,
             resposta.autor || "Usuário"
           ),
-          ehResposta: true
+          ehResposta: true,
+          respostaAlvoId: resposta.id
         });
       });
       acoesResposta.append(
@@ -3405,7 +3518,7 @@ function exibirEstadoComentarios(elemento, estado, tentarNovamente) {
   painel.append(titulo);
   if (estado !== "loading") {
     const detalhe = document.createElement("p");
-    detalhe.textContent = estado === "empty" ? "Seja o primeiro a comentar esta publicação." : "Confira sua conexão e tente novamente.";
+    detalhe.textContent = estado === "empty" ? (elemento.closest(".dialog-comentarios")?.dataset.ivCommentAllowed === "false" ? "Não há comentários para exibir." : "Seja o primeiro a comentar esta publicação.") : "Confira sua conexão e tente novamente.";
     painel.append(detalhe);
   }
   if (tentarNovamente) {
@@ -3416,6 +3529,8 @@ function exibirEstadoComentarios(elemento, estado, tentarNovamente) {
 }
 async function carregarComentarios(postId, elemento) {
   if (!elemento.isConnected || !comentariosAbertos.has(postId)) return;
+  const dialog = elemento.closest(".dialog-comentarios");
+  ivCommentSyncDialog(dialog);
   const versao = Symbol("comentarios");
   carregamentosComentarios.set(postId, versao);
   limparListenersCurtidasDoPost(postId);
@@ -3430,7 +3545,7 @@ async function carregarComentarios(postId, elemento) {
     const itens = resultado.docs.map(item => ({
       ref: item,
       dados: item.data()
-    }));
+    })).filter(x=>!ivBlocked(x.dados.uid));
     itens.sort((a, b) => {
       const ta = a.dados.criadoEm?.toMillis?.() || 0;
       const tb = b.dados.criadoEm?.toMillis?.() || 0;
@@ -3663,17 +3778,20 @@ async function carregarComentarios(postId, elemento) {
         comentario.autor || "Usuário"
       );
       let alvoEhResposta = false;
+      let alvoRespostaId = "";
       function abrirFormularioResposta({
         uid = "",
         handle = "",
         nome = "Usuário",
-        ehResposta = false
+        ehResposta = false,
+        respostaAlvoId = ""
       } = {}) {
-        if (!usuarioPodeInteragir()) return;
+        if (!usuarioPodeInteragir() || !ivCommentAccess(dialog?.dataset.ivCommentOwner).allowed) return;
         alvoRespostaUid = uid;
         alvoRespostaHandle = handle;
         alvoRespostaNome = nome || "Usuário";
         alvoEhResposta = Boolean(ehResposta);
+        alvoRespostaId = alvoEhResposta ? respostaAlvoId : "";
         elemento
           .querySelectorAll(".form-resposta-comentario")
           .forEach(form => {
@@ -3757,12 +3875,13 @@ async function carregarComentarios(postId, elemento) {
       });
       formResposta.addEventListener("submit", async event => {
         event.preventDefault();
-        if (!usuarioPodeInteragir()) return;
+        if (!usuarioPodeInteragir() || !ivCommentAccess(dialog?.dataset.ivCommentOwner).allowed) return;
         const textoResposta = inputResposta.value.trim();
         if (!textoResposta || enviar.disabled) return;
         enviar.disabled = true;
         try {
           const usuario = auth.currentUser;
+          await ivCommentVerify(dialog?.dataset.ivCommentOwner, usuario.uid);
           const respostaRef = await criarComMencoes(
             collection(
               db,
@@ -3778,6 +3897,7 @@ async function carregarComentarios(postId, elemento) {
               texto: textoResposta,
               respondendoUid: alvoRespostaUid,
               respondendoA: alvoEhResposta ? alvoRespostaHandle : "",
+              respondendoRespostaId: alvoRespostaId,
               criadoEm: serverTimestamp()
             }, { tipo: "resposta", postId, comentarioId: item.id }
           );
@@ -3813,6 +3933,7 @@ async function carregarComentarios(postId, elemento) {
       void consultarQuantidadeRespostas();
     });
     ordenarComentariosVisiveis(elemento);
+    ivCommentSyncDialog(dialog);
   } catch (erro) {
     console.error("Erro ao carregar comentários:", erro);
     if (carregamentosComentarios.get(postId) !== versao) return;
@@ -4367,6 +4488,7 @@ function atualizarDestinatariosNotificacaoAdmin() {
     ? valorAnterior
     : "todos";
 }
+let ivAdminPosts=[], ivAdminSession="";
 function prepararAdminDadosLeves() {
   const denunciasPorPost = new Map();
   adminDadosCache.denuncias.forEach(denuncia => {
@@ -4376,7 +4498,7 @@ function prepararAdminDadosLeves() {
       (denunciasPorPost.get(denuncia.postId) || 0) + 1
     );
   });
-  adminDadosCache.publicacoes = [...postsSalvos]
+  adminDadosCache.publicacoes = [...ivAdminPosts]
     .map(post => {
       const stats = obterEstatisticas(post.id);
       return {
@@ -4392,7 +4514,7 @@ function prepararAdminDadosLeves() {
       return tb - ta;
     });
   const postsPorUsuario = new Map();
-  postsSalvos.forEach(post => {
+  ivAdminPosts.forEach(post => {
     if (!post.uid) return;
     postsPorUsuario.set(
       post.uid,
@@ -4410,7 +4532,7 @@ function prepararAdminDadosLeves() {
     atividade: Number(postsPorUsuario.get(perfil.uid) || 0)
   }));
   adminDadosCache.resumo.usuarios = adminDadosCache.usuarios.length;
-  adminDadosCache.resumo.publicacoes = postsSalvos.length;
+  adminDadosCache.resumo.publicacoes = ivAdminPosts.length;
   adminDadosCache.resumo.comentarios = [...estatisticasPosts.values()]
     .reduce((total, stats) => total + Number(stats.comentarios || 0), 0);
   adminDadosCache.resumo.curtidas = [...estatisticasPosts.values()]
@@ -4432,8 +4554,8 @@ async function carregarDenunciasAdmin(forcar = false) {
   }
   const denuncias = [];
   try {
-    for (let indicePost = 0; indicePost < postsSalvos.length; indicePost++) {
-      const post = postsSalvos[indicePost];
+    for (let indicePost = 0; indicePost < ivAdminPosts.length; indicePost++) {
+      const post = ivAdminPosts[indicePost];
       const [denunciasPost, comentarios] = await Promise.all([
         getDocs(collection(db, "posts", post.id, "denuncias")),
         getDocs(collection(db, "posts", post.id, "comentarios"))
@@ -4590,6 +4712,8 @@ async function carregarDenunciasAdmin(forcar = false) {
 }
 async function carregarAdminAba(tab, forcar = false) {
   if (!usuarioEhAdmin()) return;
+  const actor=auth.currentUser?.uid;
+  try {const snap=await getDocs(query(collection(db,"posts"),orderBy("criadoEm","desc")));if(actor!==auth.currentUser?.uid||!usuarioEhAdmin())return;ivAdminPosts=snap.docs.map(d=>({id:d.id,...d.data()}));}catch(e){ivAdminPosts=[];mostrarMensagem("Não foi possível carregar as publicações para moderação.","erro");}
   prepararAdminDadosLeves();
   if (tab === "dashboard") {
     renderizarAdminDashboard();
@@ -4867,7 +4991,7 @@ adminLoginForm?.addEventListener("submit", async event => {
   adminLoginMsg.className = "admin-msg";
   try {
     const credencial = await signInWithEmailAndPassword(auth, admin.email, senha);
-    if (!usuarioEhAdmin(credencial.user)) {
+    if (!await ivConfirmAdmin(credencial.user)) {
       await signOut(auth);
       throw new Error("Conta sem permissão administrativa.");
     }
@@ -4876,7 +5000,7 @@ adminLoginForm?.addEventListener("submit", async event => {
     atualizarPainelAdmin(credencial.user);
   } catch (erro) {
     console.error("Erro no login administrativo:", erro);
-    adminLoginMsg.textContent = "ID ou senha de administrador incorretos.";
+    adminLoginMsg.textContent = "Não foi possível entrar. Confira suas credenciais e a autorização da conta.";
     adminLoginMsg.className = "admin-msg erro";
   }
 });
@@ -4901,7 +5025,7 @@ adminNoticiaForm?.addEventListener("submit", async event => {
   let link = document.getElementById("noticia-link").value.trim();
   const arquivoImagem = noticiaImagemInput?.files?.[0] || null;
   if (!titulo || !texto) return;
-  if (link && !/^https?:\/\//i.test(link)) {
+  if (link && !ivNewsLink(link)) {
     adminToolsMsg.textContent = "O link precisa começar com http:// ou https://.";
     adminToolsMsg.className = "admin-msg erro";
     return;
@@ -4991,9 +5115,10 @@ function renderizarNoticias() {
     const texto = document.createElement("p");
     texto.textContent = noticia.texto || "";
     card.append(titulo, texto);
-    if (noticia.link) {
+    const fonteSegura = ivNewsLink(noticia.link);
+    if (fonteSegura) {
       const link = document.createElement("a");
-      link.href = noticia.link;
+      link.href = fonteSegura;
       link.target = "_blank";
       link.rel = "noopener noreferrer";
       link.textContent = "Ver fonte →";
@@ -5102,8 +5227,23 @@ function publicProfileRender() {
       for (const [id, perfil] of perfisUsuarios) if (normalizarUsername(perfil.username) === username) { uid = id; break; }
     }
   } catch (_) {}
+  const blocked=ivBlocked(uid);
+  const notice=document.getElementById('iv-blocked-profile');
+  notice.hidden=!blocked;
+  if(blocked){
+    publicProfileUid=uid; if(followDialog.open)followDialog.close(); followResetView();
+    pp('content').hidden=true; pp('status').hidden=true;
+    pp('toolbar-name').textContent='Perfil indisponível';
+    document.getElementById('iv-blocked-profile-text').textContent=ivBlockOut.has(uid)?'Você bloqueou '+obterNomePorUid(uid)+'.':'Este perfil está indisponível.';
+    document.getElementById('iv-blocked-profile-unblock').hidden=!ivBlockOut.has(uid);
+    window.ivStoriesSyncProfile?.();return;
+  }
+  const profileBlock=document.getElementById('iv-block-profile');
+  profileBlock.hidden=!auth.currentUser||!uid||uid===auth.currentUser.uid;
+  profileBlock.disabled=!ivBlockReady||ivBlockBusy;
   const perfil = obterPerfil(uid);
-  const posts = uid ? postsSalvos.filter(p => p.uid === uid) : [];
+  const privateLocked=ivIsPrivate(uid)&&!ivPrivacyAllowed(uid);
+  const posts = uid&&!privateLocked ? postsSalvos.filter(p => p.uid === uid) : [];
   if (!perfil && !posts.length) {
     publicProfileUid = ""; followSyncView(); window.ivStoriesSyncProfile?.();
     pp("content").hidden = true; pp("status").hidden = false; pp("toolbar-name").textContent = "Perfil público";
@@ -5127,11 +5267,12 @@ function publicProfileRender() {
   pp("member").textContent = membro ? `Membro desde ${membro.toLocaleDateString("pt-BR", {month:"long",year:"numeric"})}` : "";
   pp("edit").hidden = auth.currentUser?.uid !== uid;
   pp("about-text").textContent = membro ? `Participa da comunidade Inovação Verde desde ${membro.toLocaleDateString("pt-BR", {month:"long",year:"numeric"})}.` : "Membro da comunidade Inovação Verde.";
-  pp("posts").textContent = postsCarregados ? String(posts.length) : "—";
+  pp("posts").textContent = !privateLocked&&postsCarregados ? String(posts.length) : "—";
   pp("post-list").replaceChildren();
   if (!posts.length) {
     const vazio = document.createElement("p"); vazio.className = "public-profile-status";
-    vazio.textContent = postsCarregados ? "Ainda não há publicações neste perfil." : publicProfilePostsError ? "Não foi possível carregar as publicações." : "Carregando publicações…";
+    vazio.classList.toggle("iv-private-locked",privateLocked);
+    vazio.textContent = privateLocked ? "🔒 Esta conta é privada. Somente seguidores autorizados podem ver o conteúdo." : postsCarregados ? "Ainda não há publicações neste perfil." : publicProfilePostsError ? "Não foi possível carregar as publicações." : "Carregando publicações…";
     pp("post-list").append(vazio);
   }
   for (const post of posts.slice(0,publicProfileLimit)) {
@@ -5149,7 +5290,7 @@ function publicProfileRender() {
     pp("post-list").append(link);
   }
   publicProfileSelectTab(publicProfileTab);
-  publicProfileLoadStats(uid,posts);
+  if(privateLocked){publicProfileStatsVersion++;publicProfileStatsKey="";publicProfileStatsResult=null;pp("likes").textContent="—";pp("comments").textContent="—";pp("stats-status").textContent="Conta privada";}else publicProfileLoadStats(uid,posts);
 }
 function publicProfileDisplayStats() {
   const r = publicProfileStatsResult;
@@ -5232,12 +5373,12 @@ function followStartOwn(user) {
   followResetView();
   if (!user) { followResetFeed(); atualizarFiltrosFeed(); followSyncView(); return; }
   const uid=user.uid;
-  followStopOwn=onSnapshot(followQuery("seguidorUid",uid), snap=>{
+  followStopOwn=onSnapshot(followQuery("seguidorUid",uid), {includeMetadataChanges:true}, snap=>{
     if(followOwner!==uid || auth.currentUser?.uid!==uid)return;
     followOwn.clear(); for(const target of followSet(snap,"seguidoUid"))followOwn.add(target);
-    followOwnReady=true; followOwnError=false;
-    atualizarFiltrosFeed(); followRender();
-  },()=>{if(followOwner!==uid)return; followOwnReady=false; followOwnError=true; followOwn.clear(); atualizarFiltrosFeed(); followRender();});
+    followOwnReady=!snap.metadata.fromCache&&!snap.metadata.hasPendingWrites; followOwnError=false;
+    ivPrivacyRefresh(); atualizarFiltrosFeed(); followRender();
+  },()=>{if(followOwner!==uid)return; followOwnReady=false; followOwnError=true; followOwn.clear(); ivPrivacyRefresh(); atualizarFiltrosFeed(); followRender();});
   followSyncView(); atualizarFiltrosFeed();
 }
 function followResetView() {
@@ -5246,7 +5387,7 @@ function followResetView() {
 }
 function followSyncView() {
   const page=document.body.dataset.activePage;
-  const uid=page==="perfil-publico"?publicProfileUid:page==="perfil"?auth.currentUser?.uid||"":"";
+  const uid=page==="perfil-publico"&&!ivBlocked(publicProfileUid)?publicProfileUid:page==="perfil"?auth.currentUser?.uid||"":"";
   if(uid===followViewUid){followRender();return;}
   if(followDialog.open)followDialog.close();
   followResetView(); followViewUid=uid;
@@ -5263,12 +5404,14 @@ function followSyncView() {
 function followOutSet(){return followViewUid===followOwner ? (followOwnReady?followOwn:null):followOut;}
 function followButtonState(button,uid){
   const mine=auth.currentUser?.uid;
-  button.hidden=!uid||uid===mine;
+  button.hidden=!uid||uid===mine||ivBlocked(uid);
   const isFollowing=mine===followOwner&&followOwn.has(uid);
-  button.textContent=followBusy.has(uid)?"Salvando…":isFollowing?"Seguindo":"Seguir";
-  button.classList.toggle("is-following",isFollowing);
-  button.setAttribute("aria-pressed",String(isFollowing));
-  button.disabled=followBusy.has(uid)||Boolean(mine&&(mine!==followOwner||!followOwnReady));
+  const pending=mine&&ivRequests.uid===mine&&ivRequests.out.has(uid)&&!isFollowing;
+  button.textContent=followBusy.has(uid)||ivRequests.busy.has('out:'+uid)?"Salvando…":isFollowing?"Seguindo":pending?"Solicitado":"Seguir";
+  button.classList.toggle("is-following",isFollowing||Boolean(pending));
+  button.setAttribute("aria-pressed",String(isFollowing||Boolean(pending)));
+  button.title=pending?'Cancelar solicitação':ivIsPrivate(uid)&&!isFollowing?'Solicitar para seguir':'';
+  button.disabled=followBusy.has(uid)||ivRequests.busy.has('out:'+uid)||Boolean(mine&&(mine!==followOwner||!followOwnReady||ivRequests.uid!==mine||!ivRequests.ready.out));
 }
 function followRender(){
   const publicPage=document.body.dataset.activePage==="perfil-publico";
@@ -5285,6 +5428,7 @@ function followRender(){
   if(publicPage&&auth.currentUser&&followOwnError)status.textContent="Não foi possível carregar quem você segue. Confira as permissões do Firebase.";
   followRenderDialog();
   ivSearchFollowState();
+  ivCommentSyncDialog(dialogComentarios);
 }
 function followRenderDialog(){
   if(!followDialog.open||followDialogUid!==followViewUid)return;
@@ -5293,7 +5437,7 @@ function followRenderDialog(){
   const set=followTab==="followers"?followIn:followOutSet();
   const term=normalizarBuscaFeed(followSearch.value).replace(/@/g,"").trim();
   if(!set){list.textContent="Não foi possível carregar a lista.";return;}
-  const ids=[...set].filter(uid=>normalizarBuscaFeed(`${obterNomePorUid(uid)} ${obterUsernamePorUid(uid)}`).includes(term)).sort((a,b)=>obterNomePorUid(a).localeCompare(obterNomePorUid(b),"pt-BR"));
+  const ids=[...set].filter(uid=>!ivBlocked(uid)&&normalizarBuscaFeed(`${obterNomePorUid(uid)} ${obterUsernamePorUid(uid)}`).includes(term)).sort((a,b)=>obterNomePorUid(a).localeCompare(obterNomePorUid(b),"pt-BR"));
   if(!ids.length){list.textContent=term?"Nenhuma pessoa encontrada.":"Nenhuma pessoa nesta lista ainda.";return;}
   for(const uid of ids){
     const row=document.createElement("div");row.className="follow-person";
@@ -5317,7 +5461,13 @@ function followSelectTab(tab){followTab=tab;document.querySelectorAll("[data-fol
 async function followToggle(target){
   const actor=auth.currentUser?.uid;
   if(!actor){if(followDialog.open)followDialog.close();abrirJanelaAuth("login","Entre para seguir pessoas da comunidade.");return;}
-  if(!target||target===actor||actor!==followOwner||!followOwnReady||followBusy.has(target))return;
+  if(!target||ivBlocked(target)||target===actor||actor!==followOwner||!followOwnReady||followBusy.has(target))return;
+  if(ivRequests.uid!==actor||!ivRequests.ready.out)return;
+  if(!followOwn.has(target)&&(ivRequests.out.has(target)||ivIsPrivate(target))){
+    if(ivRequests.out.has(target)){if(confirm('Cancelar a solicitação para seguir '+obterNomePorUid(target)+'?'))await ivRequestAction('out',target,'cancel');}
+    else await ivRequestAction('out',target,'send');
+    return;
+  }
   followBusy.add(target);followRender();
   const edge=doc(db,"seguidores",followEdgeId(actor,target));
   const wasFollowing=followOwn.has(target);
@@ -5327,11 +5477,11 @@ async function followToggle(target){
       const batch=writeBatch(db);
       batch.set(edge,{seguidorUid:actor,seguidoUid:target,criadoEm:serverTimestamp()});
       batch.set(doc(db,"notificacoesSeguidores",target,"itens",actor),{destinatarioUid:target,atorUid:actor,tipo:"novo_seguidor",lida:false,criadoEm:serverTimestamp()});
-      await batch.commit();
+      await ivSpamCommit(batch,actor,"follow",edge);
     }
   } catch(error){
     console.error("Erro ao alterar conexão:",error.code);
-    const msg=error.code==="permission-denied"?"Não foi possível alterar a conexão. Verifique as regras do Firebase ou atualize a página.":"Não foi possível alterar a conexão. Confira a internet e tente novamente.";
+    const msg=error.ivSpamError?"Não foi possível alterar a conexão. "+error.message:error.code==="permission-denied"?"Não foi possível alterar a conexão. Verifique as regras do Firebase ou atualize a página.":"Não foi possível alterar a conexão. Confira a internet e tente novamente.";
     const status=document.getElementById(document.body.dataset.activePage==="perfil-publico"?"public-follow-status":"private-follow-status");
     if(document.getElementById("iv-search-dialog")?.open) document.getElementById("iv-search-notice").textContent=msg;
     if(followDialog.open){const notice=document.createElement("p");notice.className="follow-status";notice.setAttribute("role","alert");notice.textContent=msg;document.getElementById("follow-dialog-list").prepend(notice);}
@@ -5348,12 +5498,169 @@ followDialog.addEventListener("click",e=>{if(e.target===followDialog){const r=fo
 document.addEventListener("site:pagechange",followSyncView);
 publicProfileRender(); followSyncView();
 
-// Configurações pessoais ficam recolhidas, sem expor informações no perfil público.
-const igAccountToggle = document.getElementById("ig-account-toggle");
-const igAccountDetails = document.getElementById("ig-account-details");
-function igSetAccount(open) { igAccountDetails.hidden = !open; igAccountToggle.setAttribute("aria-expanded", String(open)); }
-igAccountToggle.addEventListener("click", () => igSetAccount(igAccountDetails.hidden));
-document.addEventListener("site:pagechange", e => { if (e.detail.page !== "perfil") igSetAccount(false); });
+// Central de configurações: somente controles realmente disponíveis são acionáveis.
+function ivSettingsIdentity(user, name='', username='', photo='') {
+  const $ = id => document.getElementById(id);
+  $('iv-settings-body').hidden = !user;
+  $('iv-settings-gate').hidden = Boolean(user);
+  $('iv-settings-gate').textContent = user ? '' : 'Entre na sua conta para acessar as configurações.';
+  $('iv-settings-name').textContent = user ? name : '';
+  $('iv-settings-handle').textContent = user && username ? '@'+username : '';
+  $('iv-settings-fullname').textContent = user ? name : '';
+  $('iv-settings-username').textContent = user && username ? '@'+username : '';
+  $('perfil-email').textContent = user ? user.email || '' : '';
+  $('iv-settings-error').textContent = '';
+  ivSecIdentity(user);
+  ivMentionSettingsSync(user);
+  ivCommentSettingsSync(user);
+  ivPrivateSettingsSync(user);
+  if (user) definirImagemOuInicial($('iv-settings-avatar-img'), $('iv-settings-avatar-initial'), photo, name);
+  else { $('iv-settings-avatar-img').hidden = true; $('iv-settings-avatar-img').removeAttribute('src'); $('iv-settings-avatar-initial').hidden = false; $('iv-settings-avatar-initial').textContent = 'U'; $('perfil-admin').hidden = true; }
+}
+function ivSettingsThemeSync(){
+  const theme = window.ivGetThemePreference?.() || 'system';
+  document.querySelectorAll('[name="iv-settings-theme"]').forEach(input => input.checked = input.value === theme);
+}
+function ivSettingsRoute(event){
+  if(event.detail.page !== 'configuracoes') return;
+  const route = event.detail.route || location.hash.slice(1);
+  const panels = [...document.querySelectorAll('[data-iv-settings-panel]')];
+  const name = route.split('/')[1] || '';
+  const selected = panels.some(p=>p.dataset.ivSettingsPanel===name) ? name : '';
+  const root = document.getElementById('configuracoes');
+  root.dataset.settingsDetail = selected ? 'true' : 'false';
+  panels.forEach(p=>p.hidden = p.dataset.ivSettingsPanel !== (selected || 'conta'));
+  document.querySelectorAll('[data-iv-settings-route]').forEach(b=>{if(b.dataset.ivSettingsRoute===(selected||'conta')) b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});
+  const back=document.getElementById('iv-settings-back');
+  back.setAttribute('aria-label', selected ? 'Voltar às configurações' : 'Voltar ao perfil');
+  ivSettingsThemeSync();
+  if(authResolvido && !auth.currentUser) ivSettingsIdentity(null);
+  if(selected === 'atividade' && auth.currentUser) atualizarAtividadesPerfil(true);
+}
+function ivSettingsNavigate(route){
+  const before=location.hash;
+  if(window.showPage?.(route)===false)return;
+  if(location.hash!==before)history.replaceState({...history.state,ivSettingsBack:before},'',location.href);
+}
+document.getElementById('ig-account-toggle').addEventListener('click',()=>ivSettingsNavigate('configuracoes'));
+document.getElementById('iv-settings-back').addEventListener('click',()=>{
+  const detail=document.getElementById('configuracoes').dataset.settingsDetail==='true';
+  const dest=detail?'configuracoes':'perfil';
+  if(history.state?.ivSettingsBack==='#'+dest) history.back();
+  else {history.replaceState(null,'','#'+dest);window.showPage?.(dest,false);}
+});
+document.querySelectorAll('[data-iv-settings-route]').forEach(b=>b.addEventListener('click',()=>ivSettingsNavigate('configuracoes/'+b.dataset.ivSettingsRoute)));
+document.getElementById('iv-settings-edit').addEventListener('click',()=>{if(!auth.currentUser)return;window.showPage?.('perfil');window.abrirEditorPerfil?.();});
+document.getElementById('iv-settings-saved').addEventListener('click',()=>{
+  if(!auth.currentUser)return;
+  window.showPage?.('comunidade'); limparBuscaFeed(); temaFeed=''; followResetFeed(); soSalvos=true; atualizarFiltrosFeed();
+});
+document.getElementById('iv-settings-notifications').addEventListener('click',event=>{event.stopPropagation();if(auth.currentUser && document.getElementById('notificacoes-painel')?.hidden) document.getElementById('notificacoes-botao')?.click();});
+document.querySelectorAll('[name="iv-settings-theme"]').forEach(input=>input.addEventListener('change',()=>{if(input.checked)window.ivSetThemePreference?.(input.value);}));
+document.addEventListener('site:themepreference',ivSettingsThemeSync);
+document.addEventListener('site:pagechange',ivSettingsRoute);
+
+// Credential changes: Firebase Auth only. Never store passwords in Firestore/localStorage.
+const ivSec = {
+  uid: null, email: '', generation: 0, busy: false, mode: '',
+  forms: {password:document.getElementById('iv-sec-password'),email:document.getElementById('iv-sec-email')},
+  options:document.getElementById('iv-sec-options'),status:document.getElementById('iv-sec-status')
+};
+function ivSecMessage(message='',error=false){
+  ivSec.status.textContent=message;
+  ivSec.status.hidden=!message;
+  ivSec.status.dataset.error=String(error);
+}
+function ivSecClear(form){
+  form.reset();
+  form.querySelectorAll('input[data-iv-sec-show]').forEach(x=>x.checked=false);
+  form.querySelectorAll('input[name="current"],input[name="confirm"],#iv-sec-password input[name="next"]').forEach(x=>x.type='password');
+  form.elements.namedItem('username').value=ivSec.email;
+}
+function ivSecReset(){
+  ivSec.generation++;
+  ivSec.mode='';
+  Object.values(ivSec.forms).forEach(form=>{ivSecClear(form);form.hidden=true;});
+  ivSec.options.hidden=false;
+  ivSecMessage();
+}
+function ivSecIdentity(user){
+  const uid=user?.uid||null,email=user?.email||'';
+  if(uid!==ivSec.uid||email!==ivSec.email){ivSec.uid=uid;ivSec.email=email;ivSecReset();}
+  const admin=ADMIN_EMAILS.has(email.toLowerCase());
+  const available=Boolean(user&&email&&user.providerData.some(p=>p.providerId==='password'));
+  document.getElementById('iv-sec-current-email').textContent=email;
+  document.getElementById('iv-sec-email-option').hidden=admin||!available;
+  document.getElementById('iv-sec-go-email').hidden=admin||!available;
+  document.getElementById('iv-sec-admin-note').hidden=!admin;
+  document.querySelector('[data-iv-sec-open="password"]').hidden=!available;
+}
+function ivSecOpen(mode){
+  if(!auth.currentUser||ivSec.busy||!ivSec.forms[mode]||document.querySelector(`[data-iv-sec-open="${mode}"]`).hidden)return;
+  ivSecReset();ivSec.mode=mode;ivSec.options.hidden=true;
+  const form=ivSec.forms[mode];form.hidden=false;
+  form.querySelector('input:not(.iv-sec-autofill)').focus({preventScroll:true});
+}
+function ivSecError(error){
+  return ({
+    'auth/invalid-credential':'Senha atual incorreta ou sessão inválida. Confira os dados.',
+    'auth/wrong-password':'Senha atual incorreta.',
+    'auth/user-mismatch':'A sessão mudou. Entre novamente.',
+    'auth/requires-recent-login':'Entre novamente para continuar.',
+    'auth/user-token-expired':'Sua sessão expirou. Entre novamente.',
+    'auth/user-disabled':'Esta conta está desativada.',
+    'auth/email-already-in-use':'Não foi possível usar este endereço. Escolha outro e-mail.',
+    'auth/invalid-email':'Informe um e-mail válido.',
+    'auth/weak-password':'Escolha uma senha mais forte.',
+    'auth/password-does-not-meet-requirements':'A senha não atende aos requisitos de segurança.',
+    'auth/too-many-requests':'Muitas tentativas. Tente novamente mais tarde.',
+    'auth/network-request-failed':'Falha de conexão. Tente novamente.',
+    'auth/operation-not-allowed':'Esta operação não está disponível na configuração atual do Firebase.'
+  })[error?.code]||'Não foi possível concluir a operação. Tente novamente.';
+}
+async function ivSecSubmit(event,mode){
+  event.preventDefault();
+  const form=ivSec.forms[mode],user=auth.currentUser;
+  if(ivSec.busy||!user||ivSec.mode!==mode||!user.email||!user.providerData.some(p=>p.providerId==='password')||!form.reportValidity())return;
+  const current=form.elements.namedItem('current').value;
+  const next=mode==='email'?form.elements.namedItem('next').value.trim():form.elements.namedItem('next').value;
+  if(mode==='password'){
+    if(next.length<8){ivSecMessage('A nova senha precisa ter pelo menos 8 caracteres.',true);return;}
+    if(next!==form.elements.namedItem('confirm').value){ivSecMessage('As novas senhas não coincidem.',true);return;}
+    if(current===next){ivSecMessage('Escolha uma senha diferente da atual.',true);return;}
+  }else{
+    if(ADMIN_EMAILS.has(user.email.toLowerCase())||ADMIN_EMAILS.has(next.toLowerCase())){ivSecMessage('Este endereço é reservado.',true);return;}
+    if(next.toLowerCase()===user.email.toLowerCase()){ivSecMessage('Informe um endereço diferente do atual.',true);return;}
+  }
+  const generation=ivSec.generation,uid=user.uid;
+  const valid=()=>ivSec.generation===generation&&auth.currentUser?.uid===uid&&ivSec.mode===mode;
+  ivSec.busy=true;
+  const buttons=[...form.querySelectorAll('button')],fields=[...form.querySelectorAll('input')];
+  buttons.forEach(b=>b.disabled=true);fields.forEach(b=>b.disabled=true);
+  ivSecMessage('Confirmando sua identidade…');
+  try{
+    await reauthenticateWithCredential(user,EmailAuthProvider.credential(user.email,current));
+    if(!valid())return;
+    ivSecMessage(mode==='password'?'Salvando nova senha…':'Enviando link de confirmação…');
+    if(mode==='password')await updatePassword(user,next);
+    else await verifyBeforeUpdateEmail(user,next);
+    if(!valid())return;
+    ivSecReset();
+    ivSecMessage(mode==='password'?'Senha alterada com sucesso.':'Link enviado ao novo e-mail. Confirme a alteração e depois saia e entre novamente usando o novo endereço.');
+  }catch(error){if(valid()){ivSecClear(form);ivSecMessage(ivSecError(error),true);}}
+  finally{ivSec.busy=false;buttons.forEach(b=>b.disabled=false);fields.forEach(b=>b.disabled=false);}
+}
+Object.entries(ivSec.forms).forEach(([mode,form])=>{
+  form.addEventListener('submit',event=>ivSecSubmit(event,mode));
+  form.querySelector('[data-iv-sec-cancel]').addEventListener('click',ivSecReset);
+  form.querySelector('[data-iv-sec-show]').addEventListener('change',event=>{
+    form.querySelectorAll('input[name="current"],input[name="confirm"],#iv-sec-password input[name="next"]').forEach(input=>input.type=event.target.checked?'text':'password');
+  });
+});
+document.querySelectorAll('[data-iv-sec-open]').forEach(button=>button.addEventListener('click',()=>ivSecOpen(button.dataset.ivSecOpen)));
+document.getElementById('iv-sec-go-email').addEventListener('click',()=>{ivSettingsNavigate('configuracoes/seguranca');ivSecOpen('email');});
+document.addEventListener('site:pagechange',event=>{if(event.detail.route!=='configuracoes/seguranca')ivSecReset();});
+
 
 
 // Menções: reutiliza perfis públicos já carregados; nenhuma busca por tecla no Firestore.
@@ -5364,11 +5671,12 @@ function tokensMencao(texto) {
     handle: m[2].toLowerCase(), literal: "@" + m[2]
   }));
 }
-function perfisPorHandle() {
+function perfisPorHandle(incluirBloqueados=false) {
   const mapa = new Map();
   for (const [uid, perfil] of perfisUsuarios) {
+    if(!incluirBloqueados&&ivBlocked(uid))continue;
     const handle = normalizarUsername(perfil.username);
-    if (usernameValido(handle)) mapa.set(handle, {uid, handle, nome: perfil.nome || handle});
+    if (usernameValido(handle)) mapa.set(handle, {uid, handle, nome: perfil.nome || handle, mentionPolicy:ivMentionPolicy(perfil)});
   }
   return mapa;
 }
@@ -5434,9 +5742,9 @@ function instalarMencoes(input, { somenteMencoes = false } = {}) {
   lista.hidden = true;
   input.setAttribute("aria-autocomplete", "list");
   input.setAttribute("aria-controls", lista.id);
-  let opcoes = [], ativo = 0;
+  let opcoes = [], ativo = 0, suggestionEpoch=0;
   function fechar() {
-    lista.hidden = true; lista.replaceChildren(); opcoes = [];
+    suggestionEpoch++; lista.hidden = true; lista.replaceChildren(); opcoes = [];
     input.removeAttribute("aria-activedescendant");
     input.setAttribute("aria-expanded", "false");
   }
@@ -5454,13 +5762,23 @@ function instalarMencoes(input, { somenteMencoes = false } = {}) {
     Array.from(lista.children).forEach((el,i)=>el.setAttribute("aria-selected",String(i===ativo)));
     if (lista.children[ativo]) input.setAttribute("aria-activedescendant",lista.children[ativo].id);
   }
-  function atualizar() {
+  async function atualizar() {
+    const epoch=++suggestionEpoch;
     const alvo = resolverAlvo(input);
     if (!alvo || !auth.currentUser || input.disabled) return fechar();
     const busca = alvo.busca;
     lista.setAttribute("aria-label",alvo.tipo==="hashtag"?"Sugestões de hashtags":"Sugestões de usuários");
-    opcoes = alvo.tipo==="hashtag" ? sugestoesHashtag(busca) : Array.from(perfisPorHandle().values()).filter(p=>p.handle.startsWith(busca))
-      .sort((a,b)=>a.handle.localeCompare(b.handle)).slice(0,6);
+    const actor=auth.currentUser.uid;
+    lista.hidden=true;lista.replaceChildren();opcoes=[];input.removeAttribute("aria-activedescendant");input.setAttribute("aria-expanded","false");
+    if(alvo.tipo==="hashtag") opcoes=sugestoesHashtag(busca);
+    else {
+      const candidates=Array.from(perfisPorHandle().values()).filter(p=>p.handle.startsWith(busca)&&(p.uid===actor||p.mentionPolicy!=="ninguem"))
+        .sort((a,b)=>a.handle.localeCompare(b.handle)).slice(0,6);
+      // Check only restricted candidates, using a short-lived cache without blocking typing.
+      const checked=await Promise.all(candidates.map(async p=>({p,allowed:p.uid===actor||p.mentionPolicy==="todos"||await ivMentionFollowCached(p.uid,actor)})));
+      if(epoch!==suggestionEpoch||auth.currentUser?.uid!==actor||input.disabled)return;
+      opcoes=checked.filter(x=>x.allowed&&!ivBlocked(x.p.uid)).map(x=>x.p);
+    }
     if (!opcoes.length) return fechar();
     lista.replaceChildren(); ativo=0;
     opcoes.forEach((p,i)=>{
@@ -5487,24 +5805,48 @@ function instalarMencoes(input, { somenteMencoes = false } = {}) {
     else if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); selecionar(ativo); }
   });
   input.form?.addEventListener("submit", fechar);
+  lista.ivClose = fechar;
   return lista;
 }
 postTitulo.after(instalarMencoes(postTitulo));
 postTexto.after(instalarMencoes(postTexto));
 
-// A notificação só é criada junto com o conteúdo original. Limite de 5 destinatários
-// por envio para manter o lote dentro do orçamento de leituras das regras.
-async function criarComMencoes(referencia, dados, contexto) {
-  const mapa = perfisPorHandle();
-  const destinatarios = new Set();
-  for (const texto of [dados.titulo, dados.texto]) {
-    for (const token of tokensMencao(texto)) {
-      const perfil = mapa.get(token.handle);
-      if (perfil && perfil.uid !== dados.uid) destinatarios.add(perfil.uid);
+// Intervalos validados pelo servidor. O registro não contém texto ou imagem.
+const IV_SPAM_SECONDS=Object.freeze({post:30,comment:8,story:15,follow:5});
+const ivSpamRecent=new Map(),ivSpamBusy=new Set();
+function ivSpamError(message){const e=new Error(message);e.ivSpamError=true;return e;}
+function ivSpamWait(seconds){return ivSpamError(`Aguarde ${Math.max(1,Math.ceil(seconds))} s antes de tentar novamente.`);}
+function ivSpamNormalize(text){return String(text||'').normalize('NFKC').trim().replace(/\s+/g,' ').toLowerCase();}
+async function ivSpamCommit(batch,uid,kind,source,duplicateText=''){
+  if(auth.currentUser?.uid!==uid)throw new Error('Sua sessão mudou. Entre novamente.');
+  const key=uid+':'+kind, seconds=IV_SPAM_SECONDS[kind], now=Date.now();
+  const text=ivSpamNormalize(duplicateText),last=ivSpamRecent.get(key);
+  const texts=new Map([...(last?.texts||[])].filter(([,t])=>now-t<120000));
+  if(ivSpamBusy.has(key))throw ivSpamError('Aguarde o envio anterior terminar.');
+  if(last&&now-last.time<seconds*1000)throw ivSpamWait((seconds*1000-now+last.time)/1000);
+  if(text&&texts.has(text))throw ivSpamError('Você acabou de enviar esse mesmo conteúdo. Altere o texto ou aguarde 2 minutos.');
+  ivSpamBusy.add(key);
+  const rate=doc(db,'antiSpam',uid,'limits',kind);
+  try{
+    batch.set(rate,{at:serverTimestamp(),source:source.path});
+    if(auth.currentUser?.uid!==uid)throw new Error('Sua sessão mudou. Entre novamente.');
+    await batch.commit();
+    if(auth.currentUser?.uid===uid){const time=Date.now();if(text)texts.set(text,time);ivSpamRecent.set(key,{time,texts});}
+  }catch(error){
+    if(error.code==='permission-denied'&&auth.currentUser?.uid===uid){
+      let remaining=0;
+      try{const snap=await getDocFromServer(rate);if(snap.exists())remaining=(snap.data().at.toMillis()+seconds*1000-Date.now())/1000;}catch{}
+      if(remaining>0)throw ivSpamWait(Math.min(seconds,remaining));
     }
-  }
-  if (!destinatarios.size) return addDoc(referencia,dados);
-  if (destinatarios.size > 5) throw new Error("Mencione no máximo 5 pessoas por envio.");
+    throw error;
+  }finally{ivSpamBusy.delete(key);}
+}
+onAuthStateChanged(auth,()=>ivSpamRecent.clear());
+
+// A notificação só é criada junto com o conteúdo original. Até 2 destinatários em
+// publicações e 1 em comentários/respostas, para respeitar o orçamento de regras.
+async function criarComMencoes(referencia, dados, contexto) {
+  const destinatarios = await ivMentionRecipients([dados.titulo,dados.texto],dados.uid,contexto.tipo === "post" ? 2 : 1);
   const ref = doc(referencia);
   const postId = contexto.tipo === "post" ? ref.id : contexto.postId;
   const comentarioId = contexto.tipo === "comentario" ? ref.id : contexto.comentarioId || "";
@@ -5517,7 +5859,9 @@ async function criarComMencoes(referencia, dados, contexto) {
       lida:false, criadoEm:serverTimestamp()
     });
   }
-  await batch.commit(); return ref;
+  const kind=contexto.tipo==="post"?"post":"comment";
+  const duplicate=kind==="post"?(dados.imagem?"":JSON.stringify([dados.titulo,dados.texto])):dados.texto;
+  await ivSpamCommit(batch,dados.uid,kind,ref,duplicate); return ref;
 }
 
 // Retorno ao feed sem alterar as demais funções.
@@ -5544,11 +5888,11 @@ function ivSearchRender(){const dialog=document.getElementById('iv-search-dialog
  let items=[],empty='',waiting=false,failed=false;
  if(ivSearchTab==='people'){
   waiting=!publicProfileUsersReady;failed=publicProfileUsersError;
-  items=[...perfisUsuarios.keys()].filter(uid=>{const name=normalizarBuscaFeed(obterNomePorUid(uid)),handle=normalizarBuscaFeed(obterUsernamePorUid(uid));return term?(raw.startsWith('@')?handle.includes(term):term.split(/\s+/).every(t=>(name+' '+handle).includes(t))):uid!==auth.currentUser?.uid&&!followOwn.has(uid);});
+  items=[...perfisUsuarios.keys()].filter(uid=>{if(ivBlocked(uid))return false;const name=normalizarBuscaFeed(obterNomePorUid(uid)),handle=normalizarBuscaFeed(obterUsernamePorUid(uid));return term?(raw.startsWith('@')?handle.includes(term):term.split(/\s+/).every(t=>(name+' '+handle).includes(t))):uid!==auth.currentUser?.uid&&!followOwn.has(uid);});
   const rank=uid=>{const h=normalizarBuscaFeed(obterUsernamePorUid(uid)),n=normalizarBuscaFeed(obterNomePorUid(uid));return h===term||n===term?0:h.startsWith(term)||n.startsWith(term)?1:2;};items.sort((a,b)=>rank(a)-rank(b)||obterNomePorUid(a).localeCompare(obterNomePorUid(b),'pt-BR'));
   heading.textContent=raw?'Pessoas encontradas':'Sugestões de pessoas';empty=raw?'Nenhuma pessoa encontrada.':'Nenhuma sugestão por enquanto.';
  }else if(ivSearchTab==='posts'){
-  waiting=!postsCarregados;failed=publicProfilePostsError;items=raw?postsSalvos.filter(p=>term.split(/\s+/).every(t=>normalizarBuscaFeed(`${p.titulo||''} ${p.texto||''} ${obterNomePorUid(p.uid,p.autor)} ${obterUsernamePorUid(p.uid)}`).includes(t))):[];heading.textContent='Publicações';empty=raw?'Nenhuma publicação encontrada.':'Digite algo para pesquisar publicações.';
+  waiting=!postsCarregados;failed=publicProfilePostsError;items=raw?postsSalvos.filter(p=>!ivBlocked(p.uid)&&term.split(/\s+/).every(t=>normalizarBuscaFeed(`${p.titulo||''} ${p.texto||''} ${obterNomePorUid(p.uid,p.autor)} ${obterUsernamePorUid(p.uid)}`).includes(t))):[];heading.textContent='Publicações';empty=raw?'Nenhuma publicação encontrada.':'Digite algo para pesquisar publicações.';
  }else{
   waiting=!postsCarregados;failed=publicProfilePostsError;items=raw?hashtagsOrdenadas().filter(x=>normalizarBuscaFeed(x.tag).includes(term)):[];heading.textContent='Hashtags';empty=raw?'Nenhuma hashtag encontrada.':'Digite # e o nome de um assunto.';
  }
@@ -5578,20 +5922,21 @@ ivSearchRoute();
   const editor=$('iv-story-editor'), viewer=$('iv-story-viewer'), menu=$('iv-create-menu'), shareMenu=$('iv-share-menu'), highlightPicker=$('iv-highlight-picker'), strip=$('ivs-strip');
   const colors=['#174f39','#369667','#212d49','#955648','#7760a5','#252525'];
   const positions=['centro','topo','baixo'];
-  const DAY=86400000, DURATION=8500, MAX_MENTIONS=4;
+  const DAY=86400000, DURATION=8500, MAX_MENTIONS=2;
+  const storySubscriptions=new Map();let storySession="";
   let records=[], stop=null, loading=false, feedError='', cutoff=0, uidKey='', seen=new Set(), groups=[], groupIndex=0, storyIndex=0, current=null, serial=0, elapsed=0, lastFrame=0, raf=0, paused=false, held=false, ready=false, viewReady=false, liked=false, reactionBusy=false, ownerBusy=false, dialog=null;
   let reportBusy=false; const reportedStories=new Set();
-  let highlightStop=null, highlightUid='', highlightPage='', highlightRows=[], highlightBusy=false, highlightPanelSerial=0, highlightExisting=null;
+  let highlightStop=null, highlightUid='', highlightSession='', highlightPage='', highlightRows=[], highlightBusy=false, highlightPanelSerial=0, highlightExisting=null;
   let sharedPost=null, shareCandidate=null;
   let kind='texto', color=colors[0], bold=true, position='centro', photo='', photoBusy=false, publishing=false, editorSerial=0;
   const el=(tag,cls,txt)=>{const node=document.createElement(tag);if(cls)node.className=cls;if(txt!==undefined)node.textContent=txt;return node;};
   const btn=(cls,txt,fn)=>{const b=el('button',cls,txt);b.type='button';b.addEventListener('click',fn);return b;};
   const active=s=>s?.createdAt?.toMillis?.()>Date.now()-DAY;
-  const viewable=s=>!!s&&(s.highlight===true||active(s));
+  const viewable=s=>!!s&&ivPrivacyAllowed(s.uid)&&(s.highlight===true||active(s));
   const key=()=>`iv-stories-seen:${auth.currentUser?.uid||'guest'}`;
   function loadSeen(){uidKey=key();try{seen=new Set(JSON.parse(localStorage.getItem(uidKey)||'[]').slice(-500));}catch{seen=new Set();}}
   function markSeen(id){seen.add(id);try{localStorage.setItem(uidKey,JSON.stringify([...seen].slice(-500)));}catch{}}
-  function sortedGroups(){const map=new Map();for(const s of records.filter(active)){if(!map.has(s.uid))map.set(s.uid,[]);map.get(s.uid).push(s);}const out=[...map].map(([uid,items])=>({uid,items:items.sort((a,b)=>a.createdAt.toMillis()-b.createdAt.toMillis())}));return out.sort((a,b)=>Number(b.uid===auth.currentUser?.uid)-Number(a.uid===auth.currentUser?.uid)||Number(a.items.every(x=>seen.has(x.id)))-Number(b.items.every(x=>seen.has(x.id)))||b.items.at(-1).createdAt.toMillis()-a.items.at(-1).createdAt.toMillis());}
+  function sortedGroups(){const map=new Map();for(const s of records.filter(s=>active(s)&&ivPrivacyAllowed(s.uid))){if(!map.has(s.uid))map.set(s.uid,[]);map.get(s.uid).push(s);}const out=[...map].map(([uid,items])=>({uid,items:items.sort((a,b)=>a.createdAt.toMillis()-b.createdAt.toMillis())}));return out.sort((a,b)=>Number(b.uid===auth.currentUser?.uid)-Number(a.uid===auth.currentUser?.uid)||Number(a.items.every(x=>seen.has(x.id)))-Number(b.items.every(x=>seen.has(x.id)))||b.items.at(-1).createdAt.toMillis()-a.items.at(-1).createdAt.toMillis());}
   function avatar(uid){const a=el('span','ivs-avatar');aplicarAvatar(a,uid,uid===auth.currentUser?.uid?auth.currentUser.displayName||'Você':'Usuário');return a;}
   function syncProfile(){for(const [node,uid] of [[document.querySelector('#perfil-conteudo .ig-profile-header .ig-avatar'),auth.currentUser?.uid],[$('public-profile-avatar'),publicProfileUid]]){if(!node)continue;const g=sortedGroups().find(x=>x.uid===uid);node.classList.toggle('ivs-profile-ring',!!g);node.classList.toggle('seen',!!g&&g.items.every(x=>seen.has(x.id)));if(g){node.setAttribute('role','button');node.setAttribute('tabindex','0');node.setAttribute('aria-label','Visualizar stories');node.removeAttribute('aria-hidden');node.onclick=()=>openViewer(uid);node.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openViewer(uid);}};}else{node.removeAttribute('role');node.removeAttribute('tabindex');node.removeAttribute('aria-label');if(node.id==='public-profile-avatar')node.setAttribute('aria-hidden','true');node.onclick=null;node.onkeydown=null;}}}
   function highlightGroups(items){
@@ -5602,7 +5947,7 @@ ivSearchRoute();
   function renderHighlights(){
     const page=document.body.dataset.activePage;
     for(const [id,visible] of [['iv-own-highlights',page==='perfil'],['iv-public-highlights',page==='perfil-publico']]){
-      const box=$(id), list=box.querySelector('.iv-highlights-strip');const own=!!highlightUid&&highlightUid===auth.currentUser?.uid;const scroll=list.scrollLeft;box.hidden=true;list.replaceChildren();if(!visible||!highlightUid||(!own&&!highlightRows.length))continue;
+      const box=$(id), list=box.querySelector('.iv-highlights-strip');const own=!!highlightUid&&highlightUid===auth.currentUser?.uid;const scroll=list.scrollLeft;box.hidden=true;list.replaceChildren();if(!visible||!highlightUid||ivBlocked(highlightUid)||(!own&&!highlightRows.length))continue;
       if(own){const b=btn('iv-highlight-item iv-highlight-new','',openHighlightPicker);b.setAttribute('aria-label','Criar novo destaque');const plus=el('span','iv-highlight-circle','+');plus.setAttribute('aria-hidden','true');b.append(plus,el('span','iv-highlight-name','Novo'));list.append(b);}
       for(const g of highlightGroups(highlightRows)){
         const b=btn('iv-highlight-item','',()=>{if(dialog)return;groups=[{uid:highlightUid,items:g.items}];groupIndex=0;storyIndex=0;if(showDialog(viewer))loadStory();});
@@ -5630,11 +5975,11 @@ ivSearchRoute();
   }
   $('iv-highlight-picker-create').onclick=()=>{if(dialog!==highlightPicker)return;const replace=history.state?.ivStoryDialog===highlightPicker.id;closeNow();if(!openEditor(replace)&&replace)history.back();};
   function syncHighlights(){
-    const page=document.body.dataset.activePage, uid=page==='perfil'?auth.currentUser?.uid:page==='perfil-publico'?publicProfileUid:'';
-    if((uid||'')===highlightUid){highlightPage=page;renderHighlights();return;}highlightPage=page;
+    const page=document.body.dataset.activePage, uid=page==='perfil'?auth.currentUser?.uid:page==='perfil-publico'&&ivPrivacyAllowed(publicProfileUid)?publicProfileUid:'';
+    const session=auth.currentUser?.uid||'guest';if((uid||'')===highlightUid&&session===highlightSession){highlightPage=page;renderHighlights();return;}highlightSession=session;highlightPage=page;
     if(highlightStop)highlightStop();highlightStop=null;highlightUid=uid||'';highlightRows=[];renderHighlights();if(!uid)return;
-    highlightStop=onSnapshot(query(collection(db,'storyHighlights'),where('uid','==',uid),limit(100)),snap=>{
-      if(highlightUid!==uid)return;highlightRows=snap.docs.map(d=>({...d.data(),id:d.id})).filter(x=>typeof x.title==='string'&&x.createdAt?.toMillis);renderHighlights();
+    highlightStop=onSnapshot(query(collection(db,'storyHighlights'),where('uid','==',uid),limit(100)),{includeMetadataChanges:true},snap=>{
+      if(highlightUid!==uid||highlightSession!==session)return;highlightRows=snap.metadata.fromCache?[]:snap.docs.map(d=>({...d.data(),id:d.id})).filter(x=>typeof x.title==='string'&&x.createdAt?.toMillis);renderHighlights();
     },error=>{if(highlightUid===uid){highlightRows=[];renderHighlights();console.warn('Destaques:',error);}});
   }
   function resetHighlight(){highlightPanelSerial++;highlightBusy=false;highlightExisting=null;$('ivs-highlight-panel').hidden=true;viewer.classList.remove('ivs-highlight-open');$('ivs-highlight-error').textContent='';$('ivs-highlight-save').disabled=false;$('ivs-highlight-remove').disabled=false;$('ivs-highlight-close').disabled=false;}
@@ -5671,8 +6016,19 @@ ivSearchRoute();
   $('ivs-highlight-remove').onclick=()=>saveHighlight(true);
   function renderStrip(){if(uidKey!==key())loadSeen();const gs=sortedGroups(), own=auth.currentUser?.uid;const prev=strip.scrollLeft;strip.replaceChildren();const ownGroup=gs.find(g=>g.uid===own);function item(g,isOwn){const wrap=el('div','ivs-item');const uid=g?.uid||own;const open=btn('ivs-open','',()=>g?openViewer(uid):openEditor());const ring=el('span','ivs-ring'+(!g?' empty':g.items.every(x=>seen.has(x.id))?' seen':''));ring.append(avatar(uid));open.append(ring,el('span','ivs-name',isOwn?'Seu story':obterNomePorUid(uid).split(' ')[0]));wrap.append(open);if(isOwn&&g){const add=btn('ivs-add','+',openEditor);add.setAttribute('aria-label','Adicionar story');wrap.append(add);}else if(isOwn){const add=el('span','ivs-add','+');add.setAttribute('aria-hidden','true');add.style.pointerEvents='none';wrap.append(add);}strip.append(wrap);}
     item(ownGroup,true);gs.filter(g=>g.uid!==own).forEach(g=>item(g,false));strip.scrollLeft=prev;$('iv-stories').hidden=false;$('ivs-strip-error').hidden=!feedError;$('ivs-strip-error').textContent=feedError;syncProfile();}
-  function stopFeed(){if(stop){stop();stop=null;}loading=false;}
-  function startFeed(force=false){const page=document.body.dataset.activePage;if(!['comunidade','perfil','perfil-publico'].includes(page)){if(!dialog)stopFeed();return;}if(stop&&!force)return;stopFeed();loading=true;cutoff=Date.now()-DAY;feedError='';renderStrip();stop=onSnapshot(query(collection(db,'stories'),where('createdAt','>',Timestamp.fromMillis(cutoff)),orderBy('createdAt','desc'),limit(80)),snap=>{const previous=records;records=snap.docs.map(d=>({id:d.id,...d.data()})).filter(active);loading=false;feedError='';renderStrip();if(current&&!current.highlight&&!records.some(r=>r.id===current.id)&&(!active(current)||(previous.some(r=>r.id===current.id)&&records.length<80))){resetReport();advance(1);}},err=>{console.error('Stories:',err);loading=false;feedError='Não foi possível carregar os stories.';renderStrip();});}
+  function stopFeed(){ivCloseSubscriptions(storySubscriptions);stop=null;records=[];loading=false;}
+  function updateStoryRows(){
+    records=[...storySubscriptions.values()].flatMap(e=>e.rows).filter(s=>active(s)&&ivPrivacyAllowed(s.uid)).sort((a,b)=>b.createdAt.toMillis()-a.createdAt.toMillis()).slice(0,80);
+    loading=[...storySubscriptions.values()].some(e=>!e.ready);feedError=[...storySubscriptions.values()].some(e=>e.error)?'Alguns stories não puderam ser carregados. Confira as regras e o índice do Firebase.':'';
+    if(current&&(!viewable(current)||(!current.highlight&&storySubscriptions.get(current.uid)?.ready&&!storySubscriptions.get(current.uid).rows.some(s=>s.id===current.id)&&records.length<80)))closeDialog();renderStrip();syncHighlights();
+  }
+  function startFeed(force=false){const page=document.body.dataset.activePage;if(!['comunidade','perfil','perfil-publico'].includes(page)){if(!dialog)stopFeed();return;}
+    const session=auth.currentUser?.uid||'guest';if(force||!stop||storySession!==session){stopFeed();storySession=session;cutoff=Date.now()-DAY;stop=true;}
+    const authors=authResolvido&&publicProfileUsersReady&&!publicProfileUsersError?ivAllowedAuthors():[];
+    ivSyncAuthors(storySubscriptions,authors,uid=>query(collection(db,'stories'),where('uid','==',uid),where('createdAt','>',Timestamp.fromMillis(cutoff)),orderBy('createdAt','desc'),limit(80)),updateStoryRows);
+    updateStoryRows();
+  }
+  window.ivPrivateStoriesRefresh=()=>{startFeed();if(current&&!viewable(current))closeDialog();if((dialog===editor&&sharedPost&&!ivPrivacyAllowed(sharedPost.uid))||(dialog===shareMenu&&shareCandidate&&!ivPrivacyAllowed(shareCandidate.uid))||(dialog===viewer&&current&&viewable(current)&&$('ivs-view-post').querySelector('[data-iv-shared-owner]')&&!ivPrivacyAllowed($('ivs-view-post').querySelector('[data-iv-shared-owner]').dataset.ivSharedOwner)))closeDialog();syncHighlights();};
   function setCreateExpanded(open){for(const b of [btnPublicacaoPlus,mobileCreate])b.setAttribute('aria-expanded',String(open));}
   function showDialog(d,replace=false){if(dialog)return false;dialog=d;try{d.showModal();}catch{dialog=null;return false;}const state={...history.state,ivStoryDialog:d.id};if(replace)history.replaceState(state,'',location.href);else history.pushState(state,'',location.href);document.body.classList.add('iv-story-modal-open');if(d===menu)setCreateExpanded(true);return true;}
   window.ivOpenCreateMenu=()=>{if(dialog||!criarPublicacao.hidden||!usuarioPodeInteragir())return false;window.closeMobilePanels?.();return showDialog(menu);};
@@ -5699,12 +6055,7 @@ ivSearchRoute();
   const storyTextInput=$('ivs-text');
   const storySuggestions=instalarMencoes(storyTextInput,{somenteMencoes:true});
   storyTextInput.after(storySuggestions);
-  function closeStorySuggestions(){storySuggestions.hidden=true;storyTextInput.setAttribute('aria-expanded','false');storyTextInput.removeAttribute('aria-activedescendant');}
-  function storyMentionRecipients(text, uid){
-    const profiles=perfisPorHandle(), recipients=new Set();
-    for(const token of tokensMencao(text)){const person=profiles.get(token.handle);if(person&&person.uid!==uid)recipients.add(person.uid);}
-    return recipients;
-  }
+  function closeStorySuggestions(){storySuggestions.ivClose?.();}
   function renderStoryText(target,text,interactive=false){
     target.replaceChildren();text=String(text||'');const profiles=perfisPorHandle();let offset=0;
     for(const token of tokensMencao(text)){
@@ -5726,7 +6077,7 @@ ivSearchRoute();
     }
     target.append(document.createTextNode(text.slice(offset)));
   }
-  function editorRender(){const text=$('ivs-text').value;const isPost=kind==='post';editor.classList.toggle('ivs-sharing-post',isPost);editor.querySelector('.ivs-tabs').hidden=isPost;$('ivs-preview-post').hidden=!isPost;$('ivs-position').hidden=isPost;$('iv-story-editor-title').textContent=isPost?'Adicionar ao story':'Criar story';$('ivs-text').placeholder=isPost?'Escreva uma legenda (opcional)…':'Escreva algo ou use @ para marcar alguém...';$('ivs-count').textContent=`${text.length}/200`;$('ivs-preview').style.backgroundColor=color;$('ivs-preview').style.alignItems=position==='topo'?'flex-start':position==='baixo'?'flex-end':'center';$('ivs-preview').style.padding='15px';renderStoryText($('ivs-preview-text'),text||(kind==='texto'?'Escreva algo...':''));$('ivs-preview-text').style.fontWeight=bold?'750':'400';$('ivs-preview-image').hidden=kind!=='foto'||!photo;if(photo&&kind==='foto')$('ivs-preview-image').src=photo;else $('ivs-preview-image').removeAttribute('src');$('ivs-pick').hidden=kind!=='foto'||!!photo;$('ivs-change').hidden=kind!=='foto'||!photo;$('ivs-bold').setAttribute('aria-pressed',String(bold));$('ivs-position').textContent='Posição: '+position;$('ivs-publish').disabled=photoBusy||publishing||(kind==='post'?!sharedPost:kind==='texto'?!text.trim():!photo);$('ivs-publish').textContent=publishing?'Publicando…':photoBusy?'Preparando foto…':'Compartilhar story';editor.querySelectorAll('[data-ivs-kind]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.ivsKind===kind)));editor.querySelectorAll('[data-ivs-color]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.ivsColor===color)));}
+  function editorRender(){$('ivs-text').disabled=publishing;const text=$('ivs-text').value;const isPost=kind==='post';editor.classList.toggle('ivs-sharing-post',isPost);editor.querySelector('.ivs-tabs').hidden=isPost;$('ivs-preview-post').hidden=!isPost;$('ivs-position').hidden=isPost;$('iv-story-editor-title').textContent=isPost?'Adicionar ao story':'Criar story';$('ivs-text').placeholder=isPost?'Escreva uma legenda (opcional)…':'Escreva algo ou use @ para marcar alguém...';$('ivs-count').textContent=`${text.length}/200`;$('ivs-preview').style.backgroundColor=color;$('ivs-preview').style.alignItems=position==='topo'?'flex-start':position==='baixo'?'flex-end':'center';$('ivs-preview').style.padding='15px';renderStoryText($('ivs-preview-text'),text||(kind==='texto'?'Escreva algo...':''));$('ivs-preview-text').style.fontWeight=bold?'750':'400';$('ivs-preview-image').hidden=kind!=='foto'||!photo;if(photo&&kind==='foto')$('ivs-preview-image').src=photo;else $('ivs-preview-image').removeAttribute('src');$('ivs-pick').hidden=kind!=='foto'||!!photo;$('ivs-change').hidden=kind!=='foto'||!photo;$('ivs-bold').setAttribute('aria-pressed',String(bold));$('ivs-position').textContent='Posição: '+position;$('ivs-publish').disabled=photoBusy||publishing||(kind==='post'?!sharedPost:kind==='texto'?!text.trim():!photo);$('ivs-publish').textContent=publishing?'Publicando…':photoBusy?'Preparando foto…':'Compartilhar story';editor.querySelectorAll('[data-ivs-kind]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.ivsKind===kind)));editor.querySelectorAll('[data-ivs-color]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.ivsColor===color)));}
   function openEditor(replace=false,post=null){if(!usuarioPodeInteragir()||!showDialog(editor,replace===true))return false;editorSerial++;sharedPost=post;kind=post?'post':'texto';$('ivs-preview-post').replaceChildren(...(post?[ivSharedPostCard(post)]:[]));color=colors[0];bold=true;position='centro';photo='';photoBusy=false;publishing=false;$('ivs-text').value='';closeStorySuggestions();$('ivs-file').value='';$('ivs-editor-error').textContent='';editorRender();return true;}
   editor.querySelectorAll('[data-ivs-kind]').forEach(b=>b.addEventListener('click',()=>{if(!publishing&&!sharedPost){kind=b.dataset.ivsKind;editorRender();}}));
   for(const c of colors){const b=btn('','',()=>{color=c;editorRender();});b.dataset.ivsColor=c;b.style.backgroundColor=c;b.setAttribute('aria-label',`Cor ${c}`);editor.querySelector('.ivs-colors').append(b);}
@@ -5734,11 +6085,9 @@ ivSearchRoute();
   $('ivs-file').addEventListener('change',async()=>{const f=$('ivs-file').files[0];$('ivs-file').value='';if(!f||publishing)return;const token=++editorSerial;photoBusy=true;$('ivs-editor-error').textContent='';editorRender();try{const result=await comprimirImagem(f,250000);if(token===editorSerial&&dialog===editor)photo=result;}catch(e){if(token===editorSerial)$('ivs-editor-error').textContent=e.message||'Não foi possível preparar a foto.';}finally{if(token===editorSerial){photoBusy=false;editorRender();}}});
   $('ivs-publish').onclick=async()=>{if(publishing||photoBusy||!usuarioPodeInteragir())return;const text=$('ivs-text').value.trim();if(kind==='post'?!sharedPost:kind==='texto'?!text:!photo)return;const uid=auth.currentUser.uid, token=editorSerial;
     if(tokensMencao(text).length&&(!publicProfileUsersReady||publicProfileUsersError)){$('ivs-editor-error').textContent='Não foi possível consultar os perfis para marcar pessoas. Tente novamente.';return;}
-    const recipients=storyMentionRecipients(text,uid);
-    if(recipients.size>MAX_MENTIONS){$('ivs-editor-error').textContent='Marque no máximo 4 pessoas por story.';return;}
-    closeStorySuggestions();publishing=true;editorRender();$('ivs-editor-error').textContent='';try{const ref=doc(collection(db,'stories'));const batch=writeBatch(db);batch.set(ref,{uid,createdAt:serverTimestamp()});batch.set(doc(db,'storyMedia',ref.id),{uid,kind,text,photo:kind==='foto'?photo:'',color,bold,position,...(kind==='post'?{postId:sharedPost.id}:{})});
+    closeStorySuggestions();publishing=true;editorRender();$('ivs-editor-error').textContent='';try{const recipients=await ivMentionRecipients([text],uid,kind==='post'?1:MAX_MENTIONS);if(token!==editorSerial||dialog!==editor||auth.currentUser?.uid!==uid)return;const ref=doc(collection(db,'stories'));const batch=writeBatch(db);batch.set(ref,{uid,createdAt:serverTimestamp()});batch.set(doc(db,'storyMedia',ref.id),{uid,kind,text,photo:kind==='foto'?photo:'',color,bold,position,...(kind==='post'?{postId:sharedPost.id}:{})});
     for(const destinatarioUid of recipients){batch.set(doc(db,'notificacoes',destinatarioUid,'itens',`mencao_story--${ref.id}--${uid}`),{destinatarioUid,atorUid:uid,tipo:'mencao_story',storyId:ref.id,lida:false,criadoEm:serverTimestamp()});}
-    await batch.commit();if(token===editorSerial&&dialog===editor)closeDialog();}catch(e){console.error(e);if(token===editorSerial)$('ivs-editor-error').textContent='Não foi possível publicar. Confira sua conexão e tente novamente.';}finally{if(token===editorSerial){publishing=false;editorRender();}}};
+    await ivSpamCommit(batch,uid,'story',ref,kind==='texto'?text:kind==='post'?JSON.stringify([sharedPost.id,text]):'');if(token===editorSerial&&dialog===editor)closeDialog();}catch(e){console.error(e);if(token===editorSerial)$('ivs-editor-error').textContent=(e.ivMentionError||e.ivSpamError)?e.message:'Não foi possível publicar. Confira sua conexão e tente novamente.';}finally{if(token===editorSerial){publishing=false;editorRender();}}};
   function openViewer(uid){if(dialog)return;groups=sortedGroups();groupIndex=groups.findIndex(g=>g.uid===uid);if(groupIndex<0)return;storyIndex=Math.max(0,groups[groupIndex].items.findIndex(s=>!seen.has(s.id)));if(showDialog(viewer))loadStory();}
   // Open the exact story, even if it has fallen outside the 80-item feed.
   let notificationOpenSerial=0;
@@ -5833,7 +6182,7 @@ ivSearchRoute();
   $('ivs-pause').onclick=()=>{paused=!paused;updatePause();};
   viewer.querySelectorAll('.ivs-tap').forEach(b=>{let down=0;const release=()=>{held=false;};b.addEventListener('pointerdown',()=>{held=true;down=performance.now();});b.addEventListener('pointerup',release);b.addEventListener('pointercancel',()=>{release();down=0;});b.addEventListener('pointerleave',release);b.addEventListener('click',()=>{const long=down&&performance.now()-down>320;down=0;if(!long)advance(b.classList.contains('ivs-prev')?-1:1);});});
   viewer.addEventListener('keydown',e=>{if(!$('ivs-report-panel').hidden||!$('ivs-highlight-panel').hidden)return;if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();advance(e.key==='ArrowLeft'?-1:1);}});
-  $('ivs-views').onclick=async()=>{if(!current||current.uid!==auth.currentUser?.uid)return;const token=serial,s=current;$('ivs-view-list').hidden=false;$('ivs-view-count').textContent='Carregando…';$('ivs-view-people').replaceChildren();try{const snap=await getDocs(query(collection(db,'stories',s.id,'views'),orderBy('seenAt','desc'),limit(100)));if(token!==serial)return;const items=snap.docs.map(d=>d.data());$('ivs-view-count').textContent=`${items.length===100?'100+':items.length} visualizações · ${items.filter(v=>v.liked).length} curtidas${items.length===100?' (entre as 100 mais recentes)':''}`;for(const v of items){const r=el('div','ivs-view-row');r.append(avatar(v.uid),el('b','',obterNomePorUid(v.uid)));if(v.liked)r.append(el('em','','♥'));$('ivs-view-people').append(r);}}catch(e){if(token===serial)$('ivs-view-count').textContent='Não foi possível carregar.';}};
+  $('ivs-views').onclick=async()=>{if(!current||current.uid!==auth.currentUser?.uid)return;const token=serial,s=current;$('ivs-view-list').hidden=false;$('ivs-view-count').textContent='Carregando…';$('ivs-view-people').replaceChildren();try{const snap=await getDocs(query(collection(db,'stories',s.id,'views'),orderBy('seenAt','desc'),limit(100)));if(token!==serial)return;const items=snap.docs.map(d=>d.data()).filter(v=>!ivBlocked(v.uid));$('ivs-view-count').textContent=`${items.length===100?'100+':items.length} visualizações · ${items.filter(v=>v.liked).length} curtidas${items.length===100?' (entre as 100 mais recentes)':''}`;for(const v of items){const r=el('div','ivs-view-row');r.append(avatar(v.uid),el('b','',obterNomePorUid(v.uid)));if(v.liked)r.append(el('em','','♥'));$('ivs-view-people').append(r);}}catch(e){if(token===serial)$('ivs-view-count').textContent='Não foi possível carregar.';}};
   $('ivs-views-close').onclick=()=>{$('ivs-view-list').hidden=true;};
   $('ivs-delete').onclick=async()=>{if(ownerBusy||!current||current.uid!==auth.currentUser?.uid)return;paused=true;updatePause();if(!confirm('Excluir este story?'))return;const s=current,token=serial;ownerBusy=true;try{const batch=writeBatch(db);batch.delete(doc(db,'storyMedia',s.id));batch.delete(doc(db,'stories',s.id));batch.delete(doc(db,'storyHighlights',s.id));await batch.commit();records=records.filter(r=>r.id!==s.id);renderStrip();if(token===serial)closeDialog();}catch(e){if(token===serial)alert('Não foi possível excluir o story.');}finally{if(token===serial)ownerBusy=false;}};
   window.ivStoriesSyncProfile=()=>{if(uidKey!==key())loadSeen();renderStrip();syncHighlights();};
@@ -5841,4 +6190,459 @@ ivSearchRoute();
   document.addEventListener('visibilitychange',()=>{if(!document.hidden){if(Date.now()-cutoff>300000+DAY)startFeed(true);renderStrip();}});
   setInterval(()=>{if(document.hidden)return;if(Date.now()-cutoff>DAY+300000)startFeed(true);if(records.some(r=>!active(r))){records=records.filter(active);renderStrip();}},30000);
   loadSeen();startFeed();syncHighlights();
+})();
+
+// Bloqueios bilaterais de interação. Os documentos são visíveis apenas aos envolvidos.
+function ivBlockStart(user){
+  const uid=user?.uid||''; if(uid===ivBlockOwner && (ivBlockStops.length||!uid))return;
+  const epoch=++ivBlockEpoch; ivBlockStops.forEach(stop=>stop());ivBlockStops=[];
+  ivBlockOwner=uid;ivBlockOut=new Set();ivBlockIn=new Set();ivBlockReady=false;ivBlockError=false;ivBlockBusy=false;
+  ivBlockRefresh();if(!uid)return;
+  let outReady=false,inReady=false;
+  for(const [field,other,out] of [['actorUid','targetUid',true],['targetUid','actorUid',false]]){
+    ivBlockStops.push(onSnapshot(query(collection(db,'userBlocks'),where(field,'==',uid)),{includeMetadataChanges:true},snap=>{
+      if(epoch!==ivBlockEpoch||auth.currentUser?.uid!==uid)return;
+      const next=new Set(snap.docs.map(d=>d.data()[other]));
+      if(out){ivBlockOut=next;outReady=!snap.metadata.fromCache;}else{ivBlockIn=next;inReady=!snap.metadata.fromCache;}
+      ivBlockReady=outReady&&inReady&&!ivBlockError;ivBlockRefresh();
+    },()=>{if(epoch!==ivBlockEpoch)return;ivBlockError=true;ivBlockReady=false;ivBlockRefresh();}));
+  }
+}
+function ivBlockRefresh(){
+  ivPrivacyRefresh();ivRequestsRender();
+  hashtagIndexSource=null;atualizarFiltrosFeed();publicProfileRender();followRender();ivSearchRender();renderizarNotificacoes();window.ivStoriesSyncProfile?.();
+  if(comentariosAbertos.size)fecharComentariosAtivos();ivBlockRender();
+}
+function ivBlockRender(){
+  const list=document.getElementById('iv-block-list'), status=document.getElementById('iv-block-status');
+  if(!list||!status)return;list.replaceChildren();
+  const mine=auth.currentUser?.uid===ivBlockOwner&&!!ivBlockOwner;
+  status.textContent=!mine?'':ivBlockError?'Não foi possível carregar os bloqueios. Confira as regras do Firebase e recarregue a página.':!ivBlockReady?'Carregando contas bloqueadas…':ivBlockOut.size?'':'Nenhuma conta bloqueada.';
+  if(!mine)return;
+  for(const uid of [...ivBlockOut].sort((a,b)=>obterNomePorUid(a).localeCompare(obterNomePorUid(b),'pt-BR'))){
+    const row=document.createElement('div');row.className='iv-block-row';
+    const av=document.createElement('span');av.className='follow-avatar';aplicarAvatar(av,uid);
+    const name=document.createElement('div');name.className='iv-block-name';const strong=document.createElement('strong');strong.textContent=obterNomePorUid(uid);const small=document.createElement('small');small.textContent=obterUsernamePorUid(uid)?'@'+obterUsernamePorUid(uid):'Conta da comunidade';name.append(strong,small);
+    const button=document.createElement('button');button.type='button';button.className='iv-settings-action';button.textContent='Desbloquear';button.disabled=!ivBlockReady||ivBlockBusy;button.onclick=()=>ivBlockChange(uid,false);row.append(av,name,button);list.append(row);
+  }
+}
+async function ivBlockChange(target,block){
+  const actor=auth.currentUser?.uid;if(!actor||actor!==ivBlockOwner||!target||target===actor||!ivBlockReady||ivBlockBusy)return;
+  const name=obterNomePorUid(target);if(!confirm(block?'Bloquear '+name+'? Vocês deixarão de se seguir e não poderão interagir entre si.':'Desbloquear '+name+'? As conexões anteriores não serão restauradas.'))return;
+  const epoch=ivBlockEpoch;ivBlockBusy=true;ivBlockRender();publicProfileRender();
+  try{
+    const ref=doc(db,'userBlocks',actor+'~'+target);
+    if(block){
+      const a=doc(db,'seguidores',actor+'~'+target), b=doc(db,'seguidores',target+'~'+actor);
+      const ra=doc(db,'followRequests',actor+'~'+target),rb=doc(db,'followRequests',target+'~'+actor);
+      await runTransaction(db,async tx=>{const x=await tx.get(a), y=await tx.get(b), p=await tx.get(ra), q=await tx.get(rb);tx.set(ref,{actorUid:actor,targetUid:target,createdAt:serverTimestamp()});if(x.exists())tx.delete(a);if(y.exists())tx.delete(b);if(p.exists())tx.delete(ra);if(q.exists())tx.delete(rb);});
+    }else await deleteDoc(ref);
+    if(epoch!==ivBlockEpoch||auth.currentUser?.uid!==actor)return;
+    if(block)ivBlockOut.add(target);else ivBlockOut.delete(target);
+    ivBlockRefresh();mostrarMensagem(block?'Conta bloqueada.':'Conta desbloqueada.');
+  }catch(error){if(epoch===ivBlockEpoch)mostrarMensagem('Não foi possível alterar o bloqueio. Confira a conexão e as regras do Firebase.','erro');console.warn('Bloqueio:',error.code);}
+  finally{if(epoch===ivBlockEpoch){ivBlockBusy=false;ivBlockRender();publicProfileRender();}}
+}
+document.getElementById('iv-block-profile').onclick=()=>ivBlockChange(publicProfileUid,true);
+document.getElementById('iv-blocked-profile-unblock').onclick=()=>ivBlockChange(publicProfileUid,false);
+document.addEventListener('site:pagechange',ivBlockRender);
+
+
+// Controle de menções: política pública no perfil; notificações protegidas pelo Firestore.
+function ivMentionPolicy(profile){const value=profile?.mentionPolicy;return ['todos','seguindo','ninguem'].includes(value)?value:'todos';}
+const ivMentionCache=new Map();
+function ivMentionFollowCached(target,actor){
+  const key=target+'~'+actor, now=Date.now(), cached=ivMentionCache.get(key);
+  if(cached&&cached.until>now)return cached.promise;
+  const promise=getDoc(doc(db,'seguidores',key)).then(snap=>snap.exists()).catch(()=>false);
+  if(ivMentionCache.size>=100)ivMentionCache.delete(ivMentionCache.keys().next().value);
+  ivMentionCache.set(key,{until:now+60000,promise});return promise;
+}
+function ivMentionError(message){const e=new Error(message);e.ivMentionError=true;return e;}
+async function ivMentionRecipients(texts,actor,max){
+  const tokens=texts.flatMap(tokensMencao);if(!tokens.length)return new Set();
+  if(!publicProfileUsersReady||publicProfileUsersError)throw ivMentionError('Não foi possível consultar os perfis para marcar pessoas. Tente novamente.');
+  const profiles=perfisPorHandle(true), candidates=new Map();
+  for(const token of tokens){const person=profiles.get(token.handle);if(person&&person.uid!==actor)candidates.set(person.uid,person);}
+  if(candidates.size>max)throw ivMentionError(`Mencione no máximo ${max} pessoas por envio.`);
+  for(const [uid,person] of candidates){
+    if(ivBlocked(uid))throw ivMentionError(`Não é possível mencionar @${person.handle}. Remova a marcação para continuar.`);
+    let allowed=false;
+    try{
+      const snap=await getDocFromServer(doc(db,'usuarios',uid));
+      if(snap.exists()&&normalizarUsername(snap.data().username)===person.handle){
+        const policy=ivMentionPolicy(snap.data());
+        allowed=policy==='todos'||(policy==='seguindo'&&(await getDocFromServer(doc(db,'seguidores',uid+'~'+actor))).exists());
+      }
+    }catch{throw ivMentionError('Não foi possível verificar as permissões de menção. Confira sua conexão e tente novamente.');}
+    if(!allowed)throw ivMentionError(`@${person.handle} não permite esta menção. Remova a marcação para continuar.`);
+  }
+  if(auth.currentUser?.uid!==actor)throw ivMentionError('Sua sessão mudou. Entre novamente.');
+  return new Set(candidates.keys());
+}
+const ivMentionSettings={uid:'',busy:false,epoch:0};
+function ivMentionSettingsSync(user=auth.currentUser){
+  const field=document.getElementById('iv-mention-options'),status=document.getElementById('iv-mention-status');
+  const uid=user?.uid||'';
+  if(uid!==ivMentionSettings.uid){ivMentionSettings.uid=uid;ivMentionSettings.epoch++;ivMentionSettings.busy=false;status.textContent='';status.removeAttribute('data-error');ivMentionCache.clear();}
+  const profile=uid?(perfilAtual?.uid===uid?perfilAtual:perfisUsuarios.get(uid)):null;
+  field.disabled=!uid||!profile||ivMentionSettings.busy;
+  if(!ivMentionSettings.busy)field.querySelectorAll('input').forEach(input=>input.checked=Boolean(profile)&&input.value===ivMentionPolicy(profile));
+  if(uid&&!profile)status.textContent='Seu perfil ainda não está disponível.';
+  else if(status.textContent==='Seu perfil ainda não está disponível.')status.textContent='';
+}
+document.querySelectorAll('[name="iv-mention-policy"]').forEach(input=>input.addEventListener('change',async()=>{
+  const uid=auth.currentUser?.uid,field=document.getElementById('iv-mention-options'),status=document.getElementById('iv-mention-status');
+  if(!input.checked||!uid||field.disabled||ivMentionSettings.busy||uid!==ivMentionSettings.uid)return;
+  const epoch=ivMentionSettings.epoch,value=input.value;
+  if(!['todos','seguindo','ninguem'].includes(value))return;
+  ivMentionSettings.busy=true;field.disabled=true;status.textContent='Salvando…';status.removeAttribute('data-error');
+  try{
+    await setDoc(doc(db,'usuarios',uid),{mentionPolicy:value,atualizadoEm:serverTimestamp()},{merge:true});
+    if(epoch!==ivMentionSettings.epoch||auth.currentUser?.uid!==uid)return;
+    if(perfilAtual?.uid===uid)perfilAtual={...perfilAtual,mentionPolicy:value};
+    if(perfisUsuarios.has(uid))perfisUsuarios.set(uid,{...perfisUsuarios.get(uid),mentionPolicy:value});
+    status.textContent='Preferência salva.';
+  }catch(error){if(epoch===ivMentionSettings.epoch&&auth.currentUser?.uid===uid){status.textContent='Não foi possível salvar. Confira a conexão e as regras do Firebase.';status.dataset.error='true';}}
+  finally{if(epoch===ivMentionSettings.epoch&&auth.currentUser?.uid===uid){ivMentionSettings.busy=false;ivMentionSettingsSync();}}
+}));
+
+
+// Controle de comentários: o dono da publicação decide quem pode escrever.
+function ivCommentPolicy(profile){const value=profile?.commentPolicy;return ['todos','seguidores','ninguem'].includes(value)?value:'todos';}
+function ivCommentAccess(owner,user=auth.currentUser){
+  const actor=user?.uid;
+  if(!actor)return {allowed:false,message:'Entre na sua conta para participar da conversa.'};
+  if(owner===actor)return {allowed:true,message:''};
+  if(!owner||!ivPrivacyAllowed(owner))return {allowed:false,message:'Comentários indisponíveis para esta conta.'};
+  const profile=perfisUsuarios.get(owner);
+  if(!profile||publicProfileUsersError)return {allowed:false,message:'Não foi possível verificar as permissões de comentários.'};
+  const policy=ivCommentPolicy(profile);
+  if(policy==='todos')return {allowed:true,message:''};
+  if(policy==='ninguem')return {allowed:false,message:'O autor limitou os comentários desta publicação.'};
+  if(followOwner!==actor||!followOwnReady||followOwnError)return {allowed:false,message:followOwnError?'Não foi possível verificar quem você segue.':'Verificando permissões de comentários…'};
+  return followOwn.has(owner)?{allowed:true,message:''}:{allowed:false,message:'Somente seguidores do autor podem comentar.'};
+}
+function ivCommentSyncDialog(dialog){
+  if(!dialog?.classList.contains('dialog-comentarios')||!('ivCommentOwner' in dialog.dataset))return;
+  const {allowed,message}=ivCommentAccess(dialog.dataset.ivCommentOwner);
+  dialog.dataset.ivCommentAllowed=String(allowed);
+  const notice=dialog.querySelector('[data-iv-comment-notice]');
+  if(notice){notice.textContent=message;notice.hidden=allowed;}
+  if(!allowed){
+    dialog.querySelectorAll('[data-iv-comment-suggestions], .form-resposta-comentario .iv-mention-list').forEach(x=>x.ivClose?.());
+    dialog.querySelectorAll('.form-resposta-comentario').forEach(form=>form.hidden=true);
+  }
+  const empty=dialog.querySelector('.comentarios-estado-empty p');
+  if(empty)empty.textContent=allowed?'Seja o primeiro a comentar esta publicação.':'Não há comentários para exibir.';
+}
+async function ivCommentVerify(owner,actor){
+  if(!owner||auth.currentUser?.uid!==actor)throw new Error('Sua sessão mudou. Entre novamente.');
+  if(owner===actor)return;
+  if(ivBlocked(owner))throw new Error('Comentários indisponíveis para esta conta.');
+  let policy,following=false;
+  try{
+    const snap=await getDocFromServer(doc(db,'usuarios',owner));
+    if(!snap.exists())throw new Error('Perfil indisponível');
+    policy=ivCommentPolicy(snap.data());
+    if(policy==='seguidores')following=(await getDocFromServer(doc(db,'seguidores',actor+'~'+owner))).exists();
+  }catch{throw new Error('Não foi possível verificar as permissões de comentários. Confira sua conexão.');}
+  if(auth.currentUser?.uid!==actor)throw new Error('Sua sessão mudou. Entre novamente.');
+  if(policy==='ninguem')throw new Error('O autor limitou os comentários desta publicação.');
+  if(policy==='seguidores'&&!following)throw new Error('Somente seguidores do autor podem comentar.');
+}
+const ivCommentSettings={uid:'',busy:false,epoch:0};
+function ivCommentSettingsSync(user=auth.currentUser){
+  const field=document.getElementById('iv-comment-options'),status=document.getElementById('iv-comment-status');
+  const uid=user?.uid||'';
+  if(uid!==ivCommentSettings.uid){ivCommentSettings.uid=uid;ivCommentSettings.epoch++;ivCommentSettings.busy=false;status.textContent='';status.removeAttribute('data-error');}
+  const profile=uid?(perfilAtual?.uid===uid?perfilAtual:perfisUsuarios.get(uid)):null;
+  field.disabled=!uid||!profile||ivCommentSettings.busy;
+  if(!ivCommentSettings.busy)field.querySelectorAll('input').forEach(input=>input.checked=Boolean(profile)&&input.value===ivCommentPolicy(profile));
+  if(uid&&!profile)status.textContent='Seu perfil ainda não está disponível.';
+  else if(status.textContent==='Seu perfil ainda não está disponível.')status.textContent='';
+}
+document.querySelectorAll('[name="iv-comment-policy"]').forEach(input=>input.addEventListener('change',async()=>{
+  const uid=auth.currentUser?.uid,field=document.getElementById('iv-comment-options'),status=document.getElementById('iv-comment-status');
+  if(!input.checked||!uid||field.disabled||ivCommentSettings.busy||uid!==ivCommentSettings.uid)return;
+  const epoch=ivCommentSettings.epoch,value=input.value;
+  if(!['todos','seguidores','ninguem'].includes(value))return;
+  ivCommentSettings.busy=true;field.disabled=true;status.textContent='Salvando…';status.removeAttribute('data-error');
+  try{
+    await setDoc(doc(db,'usuarios',uid),{commentPolicy:value,atualizadoEm:serverTimestamp()},{merge:true});
+    if(epoch!==ivCommentSettings.epoch||auth.currentUser?.uid!==uid)return;
+    if(perfilAtual?.uid===uid)perfilAtual={...perfilAtual,commentPolicy:value};
+    if(perfisUsuarios.has(uid))perfisUsuarios.set(uid,{...perfisUsuarios.get(uid),commentPolicy:value});
+    status.textContent='Preferência salva.';
+  }catch(error){if(epoch===ivCommentSettings.epoch&&auth.currentUser?.uid===uid){status.textContent='Não foi possível salvar. Confira a conexão e as regras do Firebase.';status.dataset.error='true';}}
+  finally{if(epoch===ivCommentSettings.epoch&&auth.currentUser?.uid===uid){ivCommentSettings.busy=false;ivCommentSettingsSync();}}
+}));
+
+
+// Preferências privadas de exibição de avisos, sem acoplar a entrega de notificações às interações.
+function ivNotifySync(){
+  const field=document.getElementById('iv-notify-options');
+  const retry=document.getElementById('iv-notify-retry');
+  const active=Boolean(ivNotify.uid && auth.currentUser?.uid===ivNotify.uid);
+  field.disabled=!active||!ivNotify.ready||ivNotify.busy;
+  retry.hidden=!active||!ivNotify.error;
+  if(!ivNotify.busy)field.querySelectorAll('input').forEach(input=>input.checked=active && ivNotify.values[input.value]!==false);
+}
+function ivNotifyStatus(message='',error=false){
+  const status=document.getElementById('iv-notify-status');
+  status.textContent=message;
+  if(error)status.dataset.error='true';else status.removeAttribute('data-error');
+}
+function ivNotifyStart(user){
+  ivNotify.stop?.();ivNotify.stop=null;
+  const epoch=++ivNotify.epoch,uid=user?.uid||'';
+  Object.assign(ivNotify,{uid,ready:false,busy:false,error:false,values:ivNotifyDefaults()});
+  ivNotifyStatus(uid?'Carregando preferências…':'');ivNotifySync();
+  if(!uid)return;
+  ivNotify.stop=onSnapshot(doc(db,'notificationPreferences',uid),{includeMetadataChanges:true},snap=>{
+    if(epoch!==ivNotify.epoch||auth.currentUser?.uid!==uid||snap.metadata.hasPendingWrites)return;
+    // A ausência de documento no cache não comprova que a conta usa os padrões.
+    if(snap.metadata.fromCache&&!snap.exists()&&!ivNotify.ready)return;
+    const data=snap.data()||{};
+    ivNotify.values=Object.fromEntries(ivNotifyKeys.map(key=>[key,data[key]!==false]));
+    const first=!ivNotify.ready;
+    ivNotify.ready=true;ivNotify.error=false;
+    if(first&&!ivNotify.busy)ivNotifyStatus();
+    ivNotifySync();renderizarNotificacoes();
+  },error=>{
+    if(epoch!==ivNotify.epoch||auth.currentUser?.uid!==uid)return;
+    ivNotify.error=true;ivNotify.ready=false;ivNotify.busy=false;
+    ivNotifyStatus('Não foi possível carregar suas preferências. Tente novamente.',true);
+    ivNotifySync();renderizarNotificacoes();
+  });
+}
+document.getElementById('iv-notify-retry').addEventListener('click',()=>{if(auth.currentUser){ivNotifyStart(auth.currentUser);renderizarNotificacoes();}});
+document.querySelectorAll('[name="iv-notify-pref"]').forEach(input=>input.addEventListener('change',async()=>{
+  const uid=auth.currentUser?.uid,key=input.value,epoch=ivNotify.epoch,value=input.checked;
+  if(!uid||uid!==ivNotify.uid||!ivNotify.ready||ivNotify.busy||!ivNotifyKeys.includes(key)){ivNotifySync();return;}
+  ivNotify.busy=true;ivNotifyStatus('Salvando…');ivNotifySync();
+  try{
+    // Atualiza apenas a categoria escolhida; as demais podem ser editadas em outros dispositivos.
+    await setDoc(doc(db,'notificationPreferences',uid),{[key]:value},{merge:true});
+    if(epoch!==ivNotify.epoch||auth.currentUser?.uid!==uid)return;
+    if(ivNotify.ready)ivNotifyStatus('Preferência salva.');
+  }catch(error){
+    if(epoch===ivNotify.epoch&&auth.currentUser?.uid===uid)ivNotifyStatus('Não foi possível salvar. Tente novamente.',true);
+  }finally{
+    if(epoch===ivNotify.epoch&&auth.currentUser?.uid===uid){ivNotify.busy=false;ivNotifySync();renderizarNotificacoes();}
+  }
+}));
+
+// Public/private account preference. Existing followers retain access.
+function ivPrivateSettingsSync(user=auth.currentUser){
+ const field=document.getElementById('iv-private-options'),sw=document.getElementById('iv-private-switch'),status=document.getElementById('iv-private-status'),uid=user?.uid||'';
+ if(uid!==ivPrivateSettings.uid){ivPrivateSettings.uid=uid;ivPrivateSettings.epoch++;ivPrivateSettings.busy=false;status.textContent='';status.removeAttribute('data-error');}
+ const profile=uid?perfisUsuarios.get(uid):null;field.disabled=!uid||!profile||ivPrivateSettings.busy;
+ if(!ivPrivateSettings.busy)sw.checked=profile?.privateAccount===true;
+}
+document.getElementById('iv-private-switch').addEventListener('change',async e=>{
+ const uid=auth.currentUser?.uid,sw=e.target,field=document.getElementById('iv-private-options'),status=document.getElementById('iv-private-status');
+ if(!uid||uid!==ivPrivateSettings.uid||field.disabled||ivPrivateSettings.busy)return;
+ const value=sw.checked,epoch=ivPrivateSettings.epoch;
+ if(!confirm(value?'Tornar sua conta privada? Seus seguidores atuais continuarão tendo acesso. Novos seguidores precisarão da sua aprovação.':'Tornar sua conta pública? Qualquer visitante poderá acessar suas publicações, Stories e destaques.')){ivPrivateSettingsSync();return;}
+ ivPrivateSettings.busy=true;field.disabled=true;status.textContent='Salvando…';status.removeAttribute('data-error');
+ try{await setDoc(doc(db,'usuarios',uid),{privateAccount:value,atualizadoEm:serverTimestamp()},{merge:true});if(epoch!==ivPrivateSettings.epoch||uid!==auth.currentUser?.uid)return;
+ if(perfilAtual?.uid===uid)perfilAtual={...perfilAtual,privateAccount:value};if(perfisUsuarios.has(uid))perfisUsuarios.set(uid,{...perfisUsuarios.get(uid),privateAccount:value});status.textContent=value?'Conta privada.':'Conta pública.';ivPrivacyRefresh();}
+ catch(err){if(epoch===ivPrivateSettings.epoch&&uid===auth.currentUser?.uid){status.textContent='Não foi possível salvar. Confira a conexão e as regras do Firebase.';status.dataset.error='true';}}
+ finally{if(epoch===ivPrivateSettings.epoch&&uid===auth.currentUser?.uid){ivPrivateSettings.busy=false;ivPrivateSettingsSync();}}
+});
+
+// Pedidos de seguimento: documentos privados, consumidos atomicamente na aprovação.
+function ivRequestRows(dir){
+  if(!auth.currentUser||ivRequests.uid!==auth.currentUser.uid||!ivRequests.ready[dir])return [];
+  return [...ivRequests[dir].entries()].filter(([uid])=>!ivBlocked(uid)).sort((a,b)=>(b[1].createdAt?.toMillis?.()||0)-(a[1].createdAt?.toMillis?.()||0));
+}
+function ivRequestsNotice(){
+ const n=ivRequestRows('in').length;
+ const visible=n>0&&ivNotify.uid===auth.currentUser?.uid&&ivNotify.ready&&ivNotify.values.followers!==false;
+ const b=document.getElementById('iv-requests-notice');b.hidden=!visible;
+ document.getElementById('iv-requests-notice-count').textContent=visible?String(n):'';
+ return visible?n:0;
+}
+function ivRequestsStart(user){
+ const uid=user?.uid||'',epoch=++ivRequests.epoch;
+ ivRequests.stops.forEach(stop=>stop());Object.assign(ivRequests,{uid,stops:[],in:new Map(),out:new Map(),ready:{in:false,out:false},error:{in:false,out:false},busy:new Set(),tab:'in'});
+ ivRequestsRender();ivRequestsNotice();
+ if(!uid)return;
+ for(const [dir,field,other] of [['in','targetUid','actorUid'],['out','actorUid','targetUid']]){
+  const refresh=()=>{ivRequestsRender();followRender();renderizarNotificacoes();};
+  ivRequests.stops.push(onSnapshot(query(collection(db,'followRequests'),where(field,'==',uid)),{includeMetadataChanges:true},snap=>{
+   if(epoch!==ivRequests.epoch||auth.currentUser?.uid!==uid)return;
+   if(snap.metadata.fromCache||snap.metadata.hasPendingWrites)return;
+   ivRequests[dir]=new Map(snap.docs.map(d=>d.data()).filter(v=>typeof v[other]==='string').map(v=>[v[other],v]));
+   ivRequests.ready[dir]=true;ivRequests.error[dir]=false;refresh();
+  },err=>{if(epoch!==ivRequests.epoch||auth.currentUser?.uid!==uid)return;ivRequests[dir].clear();ivRequests.ready[dir]=false;ivRequests.error[dir]=true;refresh();console.warn('Solicitações:',err.code);}));
+ }
+}
+function ivRequestsRender(){
+ const $=id=>document.getElementById(id), list=$('iv-requests-list'),status=$('iv-requests-status');
+ const active=!!auth.currentUser&&ivRequests.uid===auth.currentUser.uid,dir=ivRequests.tab,rows=ivRequestRows(dir);
+ const n=ivRequestRows('in').length,m=ivRequestRows('out').length;
+ $('iv-requests-menu-count').textContent=n?`${n} pendente${n===1?'':'s'}`:'Gerencie seus pedidos';
+ $('iv-requests-in-count').textContent=n?`(${n})`:'';$('iv-requests-out-count').textContent=m?`(${m})`:'';
+ document.querySelectorAll('[data-iv-requests-tab]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.ivRequestsTab===dir)));
+ list.replaceChildren();$('iv-requests-retry').hidden=!active||!Object.values(ivRequests.error).some(Boolean);
+ status.textContent=!active?'':ivRequests.error[dir]?'Não foi possível carregar as solicitações.':!ivRequests.ready[dir]?'Carregando solicitações…':rows.length?'':dir==='in'?'Nenhuma solicitação recebida.':'Nenhuma solicitação enviada.';
+ for(const [uid] of rows){
+  const row=document.createElement('div');row.className='iv-request-row';
+  const link=document.createElement('button');link.type='button';link.className='follow-person-link';const avatar=document.createElement('span');avatar.className='follow-avatar';aplicarAvatar(avatar,uid);
+  const info=document.createElement('span'),name=document.createElement('strong'),handle=document.createElement('small');name.textContent=obterNomePorUid(uid);handle.textContent=obterUsernamePorUid(uid)?'@'+obterUsernamePorUid(uid):'Membro da comunidade';info.append(name,handle);link.append(avatar,info);link.onclick=()=>window.showPage?.(publicProfileLink(uid));
+  const actions=document.createElement('div');actions.className='iv-request-actions';
+  for(const [action,label] of dir==='in'?[['accept','Aceitar'],['reject','Recusar']]:[['cancel','Cancelar']]){
+   const b=document.createElement('button');b.type='button';b.className=action==='accept'?'iv-sec-primary':'iv-settings-action';b.textContent=label;b.disabled=ivRequests.busy.has(dir+':'+uid);b.onclick=()=>ivRequestAction(dir,uid,action);actions.append(b);
+  }
+  row.append(link,actions);list.append(row);
+ }
+}
+async function ivRequestAction(dir,other,action){
+ const me=auth.currentUser?.uid,epoch=ivRequests.epoch,key=dir+':'+other;
+ if(!me||ivRequests.uid!==me||!other||other===me||ivBlocked(other)||!ivRequests.ready[dir]||ivRequests.busy.has(key))return;
+ if(action!=='send'&&!ivRequests[dir].has(other))return;
+ ivRequests.busy.add(key);ivRequestsRender();followRender();
+ const actor=dir==='in'?other:me,target=dir==='in'?me:other,id=followEdgeId(actor,target),ref=doc(db,'followRequests',id);
+ const valid=()=>epoch===ivRequests.epoch&&auth.currentUser?.uid===me;
+ try{
+  if(action==='send'){const b=writeBatch(db);b.set(ref,{actorUid:actor,targetUid:target,createdAt:serverTimestamp()});await ivSpamCommit(b,me,'follow',ref);}
+  else if(action==='accept')await runTransaction(db,async tx=>{const pending=await tx.get(ref);if(!pending.exists())throw new Error('Pedido indisponível');tx.set(doc(db,'seguidores',id),{seguidorUid:actor,seguidoUid:target,criadoEm:serverTimestamp()});tx.set(doc(db,'notificacoesSeguidores',actor,'itens','accepted~'+target),{destinatarioUid:actor,atorUid:target,tipo:'solicitacao_aceita',lida:false,criadoEm:serverTimestamp()});tx.delete(ref);});
+  else await deleteDoc(ref);
+  if(!valid())return;
+  mostrarMensagem(({send:'Solicitação enviada.',accept:'Solicitação aceita.',reject:'Solicitação recusada.',cancel:'Solicitação cancelada.'})[action]);
+ }catch(error){if(valid()){mostrarMensagem(error.ivSpamError?error.message:'Não foi possível alterar a solicitação. Atualize a página e tente novamente.','erro');console.warn('Solicitação:',error.code||error.message);}}
+ finally{if(valid()){ivRequests.busy.delete(key);ivRequestsRender();followRender();renderizarNotificacoes();}}
+}
+document.querySelectorAll('[data-iv-requests-tab]').forEach(b=>b.addEventListener('click',()=>{ivRequests.tab=b.dataset.ivRequestsTab;ivRequestsRender();}));
+document.getElementById('iv-requests-retry').onclick=()=>ivRequestsStart(auth.currentUser);
+document.getElementById('iv-requests-notice').onclick=()=>{if(!auth.currentUser)return;window.closeNotifications?.();ivRequests.tab='in';ivRequestsRender();ivSettingsNavigate('configuracoes/solicitacoes');};
+document.addEventListener('site:pagechange',ivRequestsRender);
+
+// Exportação pessoal: leitura direta do servidor, com escopo fixo à conta autenticada.
+const ivExport = (()=>{
+  const $=id=>document.getElementById(id),form=$('iv-export-form'),submit=$('iv-export-submit'),cancel=$('iv-export-cancel'),status=$('iv-export-status'),progress=$('iv-export-progress');
+  const MAX_ITEMS=500,MAX_BYTES=30_000_000,encoder=new TextEncoder();
+  let generation=0,busy=false,url='',owner='';
+  const download=document.createElement('a');download.className='iv-settings-action iv-export-download';download.textContent='Baixar arquivo JSON';download.hidden=true;status.after(download);
+  function message(text='',error=false){status.textContent=text;status.hidden=!text;status.dataset.error=String(error);}
+  function revoke(){if(url)URL.revokeObjectURL(url);url='';download.hidden=true;download.removeAttribute('href');download.removeAttribute('download');}
+  function controls(running){busy=running;form.querySelectorAll('input').forEach(x=>x.disabled=running);submit.disabled=running;cancel.hidden=!running;progress.hidden=!running;submit.textContent=running?'Preparando…':'Preparar download';}
+  function reset(){generation++;revoke();form.reset();controls(false);progress.removeAttribute('value');message();}
+  function identity(user){if(owner!== (user?.uid||'')){owner=user?.uid||'';reset();}form.elements.namedItem('username').value=user?.email||'';submit.disabled=busy||!user||!user.email||!user.providerData.some(x=>x.providerId==='password');}
+  function normalize(value){if(value instanceof Timestamp)return value.toDate().toISOString();if(value instanceof Date)return value.toISOString();if(Array.isArray(value))return value.map(normalize);if(value&&typeof value==='object')return Object.fromEntries(Object.entries(value).map(([k,v])=>[k,normalize(v)]));return value;}
+  function select(data,fields){return Object.fromEntries(fields.filter(k=>Object.prototype.hasOwnProperty.call(data,k)).map(k=>[k,data[k]]));}
+  function withoutMedia(data){const result={...data};for(const k of ['foto','photo','imagem','imagens','photoURL'])delete result[k];return result;}
+  async function run(e){
+    e.preventDefault();const user=auth.currentUser;
+    if(busy||!user||!user.email||!user.providerData.some(x=>x.providerId==='password')||!form.reportValidity())return;
+    const categories=new Set([...form.querySelectorAll('input[name=categories]:checked')].map(x=>x.value));
+    if(!categories.size){message('Selecione pelo menos uma categoria.',true);return;}
+    const includeMedia=form.elements.namedItem('media').checked;
+    let password=form.elements.namedItem('current').value;form.elements.namedItem('current').value='';
+    const token=++generation,uid=user.uid,valid=()=>token===generation&&auth.currentUser?.uid===uid;
+    const guard=()=>{if(!valid())throw new Error('export-cancelled');};
+    revoke();controls(true);progress.removeAttribute('value');message('Confirmando sua identidade…');
+    let used=0;
+    const result={formato:'inovacao-verde-dados-v1',geradoEm:new Date().toISOString(),contaUid:uid,imagensSolicitadas:includeMedia,dados:{},relatorio:{secoes:{},limites:{itensPorSecao:MAX_ITEMS,bytesAproximados:MAX_BYTES},foraDoEscopo:['Comentários, respostas, reações e visualizações realizadas','Denúncias e registros internos de moderação','Registros excluídos ou inacessíveis','Dados de outros navegadores'],observacao:'Dados consultados no servidor em momentos diferentes; não constituem uma cópia integral de todos os dados tratados pelo serviço.'}};
+    function section(key){return result.relatorio.secoes[key]={exportados:0,parcial:false,imagensOmitidas:0,falhas:0};}
+    function append(key,info,value){guard();let data=normalize(value);if(!includeMedia)data=withoutMedia(data);let size=encoder.encode(JSON.stringify(data)).length+2;
+      if(used+size>MAX_BYTES-150000){const smaller=withoutMedia(data);const reduced=encoder.encode(JSON.stringify(smaller)).length+2;if(reduced<size){data=smaller;size=reduced;info.imagensOmitidas++;info.parcial=true;}}
+      if(used+size>MAX_BYTES-150000){info.parcial=true;info.limite='Tamanho máximo do arquivo';return false;}
+      result.dados[key].push(data);used+=size;info.exportados++;return true;
+    }
+    async function single(key,path,fields=null,check=null){const info=section(key);result.dados[key]=[];try{guard();const snap=await getDocFromServer(doc(db,...path));guard();if(snap.exists()){const data=snap.data();if(check&&!check(data))throw new Error('owner-mismatch');append(key,info,fields?select(data,fields):data);}}catch(err){guard();info.parcial=true;info.falhas++;info.motivo='Não foi possível ler este registro.';}}
+    async function rows(key,path,field=null,fields=null,extra=null){
+      const info=section(key);result.dados[key]=[];let cursor=null,seen=0;const pageSize=key==='publicacoes'?15:50;
+      try{while(seen<MAX_ITEMS){guard();const requested=Math.min(pageSize,MAX_ITEMS-seen);const constraints=[...(field?[where(field,'==',uid)]:[]),orderBy(documentId()),...(cursor?[startAfter(cursor)]:[]),limit(requested)];const snap=await getDocsFromServer(query(collection(db,...path),...constraints));guard();if(!snap.docs.length)break;
+        for(const entry of snap.docs){guard();seen++;const raw=entry.data();if(field&&raw[field]!==uid){info.parcial=true;info.falhas++;continue;}
+          let value={...(fields?select(raw,fields):raw),id:entry.id};if(extra){try{value=await extra(entry,value);guard();}catch(error){guard();info.falhas++;info.parcial=true;value.midiaIndisponivel=true;}}
+          if(!append(key,info,value))return;
+        }
+        if(snap.docs.length<requested)break;
+        cursor=snap.docs[snap.docs.length-1];
+        if(seen>=MAX_ITEMS){info.parcial=true;info.limite='Limite de 500 registros atingido; pode haver mais.';break;}
+      }}catch(err){guard();info.parcial=true;info.falhas++;info.motivo='Consulta não concluída. Confira a conexão e as permissões.';}
+    }
+    try{
+      await reauthenticateWithCredential(user,EmailAuthProvider.credential(user.email,password));password='';guard();
+      const steps=[];
+      if(categories.has('perfil'))steps.push(['Perfil e preferências',async()=>{
+        const info=section('autenticacao');result.dados.autenticacao=[];append('autenticacao',info,{uid,email:user.email,emailVerificado:user.emailVerified,nome:user.displayName,criadoEm:user.metadata?.creationTime,ultimoAcesso:user.metadata?.lastSignInTime});
+        await single('perfil',['usuarios',uid],['nome','username','foto','criadoEm','atualizadoEm','bio','interesses','link','capaVersao','mentionPolicy','commentPolicy','privateAccount']);
+        if(includeMedia)await single('capa',['capasPerfis',uid],['versao','imagem']);
+        await single('preferenciasNotificacoes',['notificationPreferences',uid],['likes','comments','mentions','followers','stories']);
+        for(const kind of Object.keys(IV_SPAM_SECONDS))await single('limite_'+kind,['antiSpam',uid,'limits',kind],['at','source']);
+      }]);
+      if(categories.has('conteudo'))steps.push(['Publicações, Stories e destaques',async()=>{
+        await rows('publicacoes',['posts'],'uid',['uid','autor','titulo','texto','imagem','imagens','criadoEm']);
+        await rows('stories',['stories'],'uid',['uid','createdAt'],async(entry,value)=>{
+          guard();const snap=await getDocFromServer(doc(db,'storyMedia',entry.id));guard();if(!snap.exists()||snap.data().uid!==uid)throw new Error('media-unavailable');return {...value,...select(snap.data(),['kind','text','photo','color','bold','position','postId'])};
+        });
+        await rows('destaques',['storyHighlights'],'uid',['uid','title','createdAt']);
+      }]);
+      if(categories.has('conexoes'))steps.push(['Conexões e solicitações',async()=>{
+        await rows('seguidores',['seguidores'],'seguidoUid',['seguidorUid','seguidoUid','criadoEm']);
+        await rows('seguindo',['seguidores'],'seguidorUid',['seguidorUid','seguidoUid','criadoEm']);
+        await rows('solicitacoesRecebidas',['followRequests'],'targetUid',['actorUid','targetUid','createdAt']);
+        await rows('solicitacoesEnviadas',['followRequests'],'actorUid',['actorUid','targetUid','createdAt']);
+        await rows('contasBloqueadas',['userBlocks'],'actorUid',['actorUid','targetUid','createdAt']);
+      }]);
+      if(categories.has('avisos'))steps.push(['Notificações recebidas',async()=>{
+        await rows('notificacoes',['notificacoes',uid,'itens'],null,['destinatarioUid','atorUid','tipo','postId','comentarioId','respostaId','storyId','titulo','texto','lida','criadoEm']);
+        await rows('notificacoesSeguidores',['notificacoesSeguidores',uid,'itens'],null,['destinatarioUid','atorUid','tipo','lida','criadoEm']);
+      }]);
+      if(categories.has('local'))steps.push(['Dados deste navegador',async()=>{
+        const info=section('navegador');result.dados.navegador=[];append('navegador',info,{publicacoesSalvas:[...lerSalvos()].filter(x=>typeof x==='string'),pesquisasRecentes:ivSearchHistory()});
+      }]);
+      progress.max=steps.length;progress.value=0;
+      for(let i=0;i<steps.length;i++){guard();message(`Preparando ${i+1} de ${steps.length}: ${steps[i][0]}…`);await steps[i][1]();guard();progress.value=i+1;}
+      guard();const json=JSON.stringify(result);const blob=new Blob([json],{type:'application/json;charset=utf-8'});if(blob.size>MAX_BYTES)throw new Error('size-limit');
+      const partial=Object.values(result.relatorio.secoes).some(x=>x.parcial);url=URL.createObjectURL(blob);download.href=url;download.download=`inovacao-verde-meus-dados-${new Date().toISOString().slice(0,10)}.json`;download.hidden=false;
+      message(partial?'Arquivo preparado com limitações. Confira o relatório incluído antes de usar os dados.':'Arquivo preparado. Clique abaixo para baixar.');
+    }catch(error){if(valid()){message(error.message==='size-limit'?'O arquivo excedeu o limite. Desmarque imagens ou selecione menos categorias.':ivSecError(error),true);}}
+    finally{password='';if(valid()){controls(false);identity(auth.currentUser);}}
+  }
+  form.addEventListener('submit',run);cancel.addEventListener('click',()=>{reset();identity(auth.currentUser);message('Exportação cancelada.');});
+  document.addEventListener('site:pagechange',e=>{if(e.detail.route!=='configuracoes/dados')reset();identity(auth.currentUser);});
+  onAuthStateChanged(auth,user=>{reset();identity(user);});
+  controls(false);identity(auth.currentUser);
+  return {reset,identity};
+})();
+
+// Exclusão autenticada: dados principais + solicitação privada de revisão residual.
+const ivAccountDeletion=(()=>{
+ const $=id=>document.getElementById(id), dialog=$('iv-delete-dialog'), form=$('iv-delete-form'), open=$('iv-delete-open'), submit=$('iv-delete-submit'), cancel=$('iv-delete-cancel'), status=$('iv-delete-status');
+ let busy=false, owner='', started=false;
+ const eligible=u=>!!u?.email&&u.providerData.some(p=>p.providerId==='password')&&!usuarioEhAdmin(u);
+ function message(t='',error=false){status.textContent=t;status.hidden=!t;status.dataset.error=String(error);}
+ function sync(){const u=auth.currentUser;open.disabled=busy||!eligible(u);$('iv-delete-unavailable').hidden=!u||!usuarioEhAdmin(u);submit.disabled=busy||!eligible(u)||form.elements.namedItem('confirm').value.trim()!=='EXCLUIR'||!form.elements.namedItem('current').value;cancel.disabled=busy;}
+ function reset(){form.reset();form.elements.namedItem('username').value=auth.currentUser?.email||'';message();sync();}
+ function controls(v){busy=v;form.querySelectorAll('input').forEach(x=>x.disabled=v);submit.textContent=v?'Excluindo…':'Excluir definitivamente';sync();}
+ open.onclick=()=>{if(busy||!eligible(auth.currentUser))return;reset();dialog.showModal();};
+ cancel.onclick=()=>{if(!busy)dialog.close();}; dialog.addEventListener('cancel',e=>{if(busy)e.preventDefault();}); dialog.addEventListener('close',()=>{if(!busy)reset();});form.addEventListener('input',sync);
+ form.addEventListener('submit',async e=>{
+  e.preventDefault();const u=auth.currentUser;if(busy||!eligible(u)||!form.reportValidity()||form.elements.namedItem('confirm').value.trim()!=='EXCLUIR')return;
+  const uid=u.uid, guard=()=>{if(auth.currentUser?.uid!==uid)throw Error('session-changed');};let password=form.elements.namedItem('current').value;form.elements.namedItem('current').value='';started=false;controls(true);message('Confirmando sua identidade…');
+  const marker=doc(db,'accountDeletionRequests',uid);
+  async function rows(path,field,remove){for(let i=0;i<200;i++){guard();const snap=await getDocsFromServer(query(collection(db,...path),...(field?[where(field,'==',uid)]:[]),limit(20)));guard();if(!snap.docs.length)return;for(const entry of snap.docs){guard();if(field&&entry.data()[field]!==uid)throw Error('owner-mismatch');await remove(entry);}}throw Error('cleanup-limit');}
+  async function single(path){guard();const ref=doc(db,...path),snap=await getDocFromServer(ref);guard();if(snap.exists())await deleteDoc(ref);}
+  try{
+   await reauthenticateWithCredential(u,EmailAuthProvider.credential(u.email,password));password='';guard();await u.getIdToken(true);guard();
+   const prior=await getDocFromServer(marker);guard();if(!prior.exists())await setDoc(marker,{uid,createdAt:serverTimestamp()});started=true;guard();
+   message('Removendo publicações…');await rows(['posts'],'uid',x=>deleteDoc(x.ref));
+   message('Removendo Stories e destaques…');await rows(['stories'],'uid',async x=>{const b=writeBatch(db);b.delete(doc(db,'storyHighlights',x.id));b.delete(doc(db,'storyMedia',x.id));b.delete(x.ref);await b.commit();});await rows(['storyHighlights'],'uid',x=>deleteDoc(x.ref));
+   message('Removendo conexões e pedidos…');for(const [path,field] of [['seguidores','seguidorUid'],['seguidores','seguidoUid'],['followRequests','actorUid'],['followRequests','targetUid'],['userBlocks','actorUid']])await rows([path],field,x=>deleteDoc(x.ref));
+   message('Removendo preferências e avisos…');await rows(['notificacoes',uid,'itens'],null,x=>deleteDoc(x.ref));await rows(['notificacoesSeguidores',uid,'itens'],null,x=>deleteDoc(x.ref));await single(['notificationPreferences',uid]);await single(['capasPerfis',uid]);
+   message('Removendo perfil…');guard();const profile=await getDocFromServer(doc(db,'usuarios',uid));guard();if(profile.exists()){const b=writeBatch(db);const handle=profile.data().usernameKey;if(typeof handle==='string'&&/^[a-z0-9._-]{3,24}$/.test(handle)){const ref=doc(db,'usernames',handle),reservation=await getDocFromServer(ref);guard();if(reservation.exists()&&reservation.data().uid===uid)b.delete(ref);}b.delete(profile.ref);await b.commit();}
+   guard();message('Removendo registros de limites…');for(const kind of Object.keys(IV_SPAM_SECONDS))await single(['antiSpam',uid,'limits',kind]);
+   guard();message('Excluindo o acesso à conta…');await deleteUser(u);
+   try{for(const key of [`iv-salvos:${uid}`,`iv-search-history:${uid}`,`iv-stories-seen:${uid}`])localStorage.removeItem(key);}catch{}
+   controls(false);dialog.close();window.showPage?.('perfil');mostrarMensagem('Conta de acesso excluída. A equipe deverá revisar os registros residuais.');
+  }catch(err){if(auth.currentUser?.uid===uid){message(started?'Exclusão não concluída. Alguns dados já podem ter sido removidos. Entre com a senha e tente novamente. A equipe tem um registro do pedido.':ivSecError(err),true);}else if(dialog.open){controls(false);dialog.close();}}
+  finally{password='';controls(false);sync();}
+ });
+ onAuthStateChanged(auth,u=>{if(owner!==(u?.uid||'')){owner=u?.uid||'';if(!busy){if(dialog.open)dialog.close();reset();}}sync();});sync();
+ return {isBusy:()=>busy};
 })();
