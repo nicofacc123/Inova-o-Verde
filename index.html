@@ -22,7 +22,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Montserrat:wght@700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=de638b14917a">
+  <link rel="stylesheet" href="style.css?v=b3291c88f5c9">
 
   <!-- SEO e compartilhamento -->
   <link rel="canonical" href="https://inovacaoverde.com.br/">
@@ -207,7 +207,6 @@
         <p>Boas práticas, dicas e recursos para aplicar a sustentabilidade nos negócios e no dia a dia.</p>
       </div>
 
-      <div class="iv-project-entry"><div><span class="iv-project-kicker">Iniciativas da comunidade</span><h3>Vitrine de projetos</h3><p>Conheça soluções sustentáveis e apresente sua própria iniciativa.</p></div><a class="iv-project-primary" href="#projetos">Explorar projetos <span aria-hidden="true">→</span></a></div>
       <div class="cards-grid practices-grid">
         <article class="card">
           <img src="imagens/plastico.png" alt="Reduzir uso de plástico" loading="lazy" decoding="async">
@@ -615,6 +614,7 @@
 
       <div class="comunidade-layout">
         <div class="comunidade-coluna-feed">
+          <section id="iv-stories" aria-label="Stories" hidden><div id="ivs-strip" class="ivs-strip"></div><p id="ivs-strip-error" role="status" hidden></p></section>
           <div class="feed-controles" aria-label="Filtrar publicações">
             <button type="button" id="feed-todos" aria-pressed="true"><svg class="community-desktop-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M4 10h16"/></svg><span>Todas</span></button>
             <button type="button" id="feed-salvos" aria-pressed="false"><svg class="community-desktop-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4h12v16l-6-4-6 4z"/></svg><span class="community-desktop-label">Salvas neste dispositivo</span><span class="community-mobile-label">Salvas</span></button>
@@ -672,18 +672,14 @@
             <button type="button" id="perfil-sair" class="perfil-linha-conta perfil-sair"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 17l5-5-5-5m5 5H3m12-9h5v18h-5"/></svg><strong>Sair da conta</strong><span aria-hidden="true">›</span></button>
           </article>
           <article class="perfil-card perfil-publicacoes">
-            <div id="iv-own-project-tabs" class="public-profile-tabs" hidden><button type="button" id="iv-own-post-tab" aria-pressed="true">Publicações</button><button type="button" id="iv-own-project-tab" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 7h7l2 2h9v11H3z"/><path d="M3 7V4h7l2 3"/></svg>Projetos</button></div><h3 class="ig-own-post-heading"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18M15 3v18M3 9h18M3 15h18"/></svg><span>Publicações</span></h3>
+            <h3 class="ig-own-post-heading"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18M15 3v18M3 9h18M3 15h18"/></svg><span>Publicações</span></h3>
             <div id="perfil-lista-posts" class="perfil-lista-posts"><p>Carregando publicações...</p></div>
-            <button type="button" id="perfil-mais-posts" class="perfil-link" hidden>Ver mais publicações</button><div id="iv-own-project-list" class="iv-project-grid" hidden></div>
+            <button type="button" id="perfil-mais-posts" class="perfil-link" hidden>Ver mais publicações</button>
           </article>
         </div>
       </div>
     </section>
 
-    <section id="projetos" class="page" aria-label="Vitrine de projetos">
- <div class="iv-project-shell"><div class="iv-project-toolbar"><button type="button" data-project-route="praticas" class="iv-project-secondary">← Na prática</button><div class="iv-project-actions"><button type="button" data-project-route="projetos/meus" class="iv-project-secondary">Meus projetos</button><button type="button" data-project-route="projetos/novo" class="iv-project-primary">+ Novo projeto</button></div></div>
- <div id="iv-project-body" aria-live="polite"></div></div>
- </section>
     <section id="perfil-publico" class="page" aria-label="Perfil público">
       <div class="public-profile-shell">
         <div class="public-profile-toolbar"><button type="button" id="public-profile-back" class="public-profile-button" aria-label="Voltar à comunidade"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 5-7 7 7 7M5 12h14"/></svg><span>Voltar</span></button><h2><span class="ig-toolbar-desktop">Perfil público</span><span id="public-profile-toolbar-name" class="ig-toolbar-mobile">Perfil público</span></h2></div>
@@ -700,10 +696,10 @@
               <p id="public-follow-status" class="follow-status ig-status" role="status"></p>
             </div>
           </article>
-          <div class="public-profile-tabs" aria-label="Seções do perfil"><button type="button" id="public-profile-tab-posts" aria-pressed="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18M15 3v18M3 9h18M3 15h18"/></svg><span>Publicações</span></button><button type="button" id="public-profile-tab-projects" aria-pressed="false" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 7h7l2 2h9v11H3z"/><path d="M3 7V4h7l2 3"/></svg><span>Projetos</span></button><button type="button" id="public-profile-tab-about" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7v1"/></svg><span>Sobre</span></button></div>
+          <div class="public-profile-tabs" aria-label="Seções do perfil"><button type="button" id="public-profile-tab-posts" aria-pressed="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18M15 3v18M3 9h18M3 15h18"/></svg><span>Publicações</span></button><button type="button" id="public-profile-tab-about" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7v1"/></svg><span>Sobre</span></button></div>
           <div id="public-profile-post-list" class="public-profile-post-list"></div>
           <button type="button" id="public-profile-more" class="public-profile-button" hidden>Ver mais publicações</button>
-          <div id="public-profile-project-list" class="iv-project-grid" hidden></div><div id="public-profile-about" class="public-profile-card public-profile-about" hidden><h3>Sobre</h3><p id="public-profile-about-text"></p><div class="ig-secondary-stats"><div><strong id="public-profile-likes">—</strong><span>Curtidas recebidas</span></div><div><strong id="public-profile-comments">—</strong><span>Comentários recebidos</span></div></div><p id="public-profile-stats-status" class="public-profile-member" role="status"></p></div>
+          <div id="public-profile-about" class="public-profile-card public-profile-about" hidden><h3>Sobre</h3><p id="public-profile-about-text"></p><div class="ig-secondary-stats"><div><strong id="public-profile-likes">—</strong><span>Curtidas recebidas</span></div><div><strong id="public-profile-comments">—</strong><span>Comentários recebidos</span></div></div><p id="public-profile-stats-status" class="public-profile-member" role="status"></p></div>
         </div>
       </div>
     </section>
@@ -856,7 +852,7 @@
             <button type="button" id="admin-tab-denuncias" class="admin-menu-item" data-admin-tab="denuncias" aria-controls="admin-view-denuncias"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2.8 19a1 1 0 0 0 .9 1.5h16.6a1 1 0 0 0 .9-1.5L12 3zM12 9v4m0 3h.01"/></svg><span class="admin-menu-label">Denúncias</span><span id="admin-denuncias-badge" class="admin-menu-badge" hidden></span></button>
             <button type="button" class="admin-menu-item" data-admin-tab="usuarios" aria-controls="admin-view-usuarios"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 20v-2a6 6 0 0 1 12 0v2M16 5a3 3 0 0 1 0 6m2 3a5 5 0 0 1 3 4v2"/></svg><span class="admin-menu-label">Usuários</span></button>
             <button type="button" class="admin-menu-item" data-admin-tab="noticias" aria-controls="admin-view-noticias"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 8h4v4H7zM14 8h3m-3 4h3M7 16h10"/></svg><span class="admin-menu-label">Notícias</span></button>
-            <button type="button" class="admin-menu-item" data-admin-tab="projetos" aria-controls="admin-view-projetos"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 7h7l2 2h9v11H3z"/><path d="M3 7V4h7l2 3"/></svg><span class="admin-menu-label">Projetos</span></button><button type="button" class="admin-menu-item" data-admin-tab="notificacoes" aria-controls="admin-view-notificacoes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg><span class="admin-menu-label">Notificações</span></button>
+            <button type="button" class="admin-menu-item" data-admin-tab="notificacoes" aria-controls="admin-view-notificacoes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg><span class="admin-menu-label">Notificações</span></button>
           </nav>
 
           <div class="admin-conteudo">
@@ -1002,7 +998,7 @@
               </div>
             </section>
 
-            <section id="admin-view-projetos" class="admin-view" hidden><div class="admin-view-topo"><h3>Projetos</h3><p>Revise as iniciativas antes de publicá-las na vitrine.</p></div><div class="iv-project-actions"><select id="iv-project-admin-filter" aria-label="Filtrar projetos"><option value="pendente">Aguardando análise</option><option value="aprovado">Aprovados</option><option value="recusado">Recusados</option></select><button class="iv-project-secondary" type="button" id="iv-project-admin-refresh">Atualizar</button></div><p id="iv-project-admin-status" role="status"></p><div id="iv-project-admin-list" class="iv-project-admin-list"></div></section><section id="admin-view-notificacoes" class="admin-view" hidden>
+            <section id="admin-view-notificacoes" class="admin-view" hidden>
               <div class="admin-view-topo">
                 <div>
                   <span class="admin-view-kicker">COMUNICAÇÃO</span>
@@ -1179,7 +1175,33 @@
     </form>
   </dialog>
 
-  <script src="script.js?v=e687b6c12150"></script>
-  <script type="module" src="community.js?v=9475cf63c327"></script>
+  <script src="script.js?v=b00c06d38960"></script>
+<dialog id="iv-story-editor" class="iv-story-dialog iv-story-editor" aria-labelledby="iv-story-editor-title">
+  <header class="ivs-editor-head"><button type="button" data-ivs-close aria-label="Fechar">×</button><h2 id="iv-story-editor-title">Criar story</h2><span></span></header>
+  <div class="ivs-editor-scroll">
+    <div class="ivs-tabs" aria-label="Tipo de story"><button type="button" data-ivs-kind="texto" aria-pressed="true">Texto</button><button type="button" data-ivs-kind="foto" aria-pressed="false">Foto</button></div>
+    <div id="ivs-preview" class="ivs-preview"><img id="ivs-preview-image" alt="Prévia da foto" hidden><p id="ivs-preview-text">Escreva algo...</p><button id="ivs-pick" type="button" hidden>＋ Adicionar foto</button></div>
+    <input id="ivs-file" type="file" accept="image/*" hidden>
+    <label for="ivs-text" class="ivs-label">Texto <span id="ivs-count">0/200</span></label><textarea id="ivs-text" rows="2" maxlength="200" placeholder="Escreva algo ou use @ para marcar alguém..."></textarea>
+    <div class="ivs-colors" aria-label="Cor do fundo"></div>
+    <div class="ivs-options"><button type="button" id="ivs-bold" aria-pressed="true">Negrito</button><button type="button" id="ivs-position">Posição: centro</button><button type="button" id="ivs-change" hidden>Trocar foto</button></div>
+    <p id="ivs-editor-error" class="ivs-error" role="status"></p>
+  </div>
+  <footer class="ivs-editor-foot"><button type="button" class="btn-comunidade" id="ivs-publish">Compartilhar story</button></footer>
+</dialog>
+<dialog id="iv-story-viewer" class="iv-story-dialog iv-story-viewer" aria-label="Visualizar stories">
+  <button class="ivs-desktop-close" type="button" data-ivs-close aria-label="Fechar stories">×</button>
+  <div class="ivs-side" id="ivs-prev-user" hidden></div>
+  <div class="ivs-stage">
+    <div class="ivs-content" id="ivs-content"><img id="ivs-image" alt="Foto do story" hidden><p id="ivs-caption"></p><span id="ivs-loading" role="status">Carregando...</span></div>
+    <div class="ivs-top"><div id="ivs-progress" class="ivs-progress"></div><div class="ivs-identity"><span id="ivs-avatar" class="ivs-avatar"></span><div><strong id="ivs-author"></strong><small id="ivs-time"></small></div><button id="ivs-pause" type="button" aria-label="Pausar">Ⅱ</button><button type="button" data-ivs-close aria-label="Fechar stories">×</button></div></div>
+    <button type="button" class="ivs-tap ivs-prev" aria-label="Story anterior"></button><button type="button" class="ivs-tap ivs-next" aria-label="Próximo story"></button>
+    <div class="ivs-bottom"><button type="button" id="ivs-views" hidden>Visualizações</button><button type="button" id="ivs-delete" hidden>Excluir</button><span id="ivs-reaction-status" role="status" aria-live="polite"></span><span class="ivs-spacer"></span><button type="button" id="ivs-like" aria-label="Curtir story" aria-pressed="false" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0l-1 1-1-1a5.5 5.5 0 0 0-7.8 7.8l8.8 8.7 8.8-8.7a5.5 5.5 0 0 0 0-7.8Z"/></svg></button></div>
+    <section id="ivs-view-list" hidden><header><strong>Visualizações</strong><button type="button" id="ivs-views-close" aria-label="Fechar lista">×</button></header><p id="ivs-view-count"></p><div id="ivs-view-people"></div></section>
+  </div>
+  <div class="ivs-side" id="ivs-next-user" hidden></div>
+</dialog>
+
+  <script type="module" src="community.js?v=361ff707a1f7"></script>
 </body>
 </html>

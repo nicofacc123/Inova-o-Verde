@@ -26,8 +26,9 @@ import {
   runTransaction,
   where,
   writeBatch,
+  Timestamp,
   limit,
-  startAfter
+  getDocFromServer
 } from "https://www.gstatic.com/firebasejs/12.18.0/firebase-firestore.js";
 
 // --- Configuração do Firebase ---
@@ -507,6 +508,7 @@ function atualizarInterfacePerfil(usuario = auth.currentUser) {
   definirImagemOuInicial(perfilAtalhoImg, perfilAtalhoInicial, foto, nome);
   definirImagemOuInicial(document.getElementById("mobile-community-avatar-img"), document.getElementById("mobile-community-avatar-initial"), foto, nome);
   definirImagemOuInicial(perfilFotoAtual, perfilInicialGrande, foto, nome);
+  window.ivStoriesSyncProfile?.();
   ivRenderDetails('own',perfil); ivShowCover('own',usuario.uid,perfil?.capaVersao);
   if (perfilNomeExibicao) perfilNomeExibicao.textContent = nome;
   if (perfilUsernameExibicao) {
@@ -604,6 +606,8 @@ function textoDaNotificacao(notificacao) {
     novo_seguidor: `${nomeAtor} começou a seguir você.`,
     mencao: `${nomeAtor} mencionou você ${notificacao.respostaId ? "em uma resposta" : notificacao.comentarioId ? "em um comentário" : "em uma publicação"}.`,
     curtida_post: `${nomeAtor} curtiu sua publicação.`,
+    curtida_story: `${nomeAtor} curtiu seu story.`,
+    mencao_story: `${nomeAtor} mencionou você em um story.`,
     comentario_post: `${nomeAtor} comentou na sua publicação.`,
     resposta_comentario: `${nomeAtor} respondeu seu comentário.`,
     curtida_comentario: `${nomeAtor} curtiu seu comentário.`,
@@ -614,10 +618,10 @@ function textoDaNotificacao(notificacao) {
 function abrirDestinoNotificacao(notificacao) {
   notificacoesPainel.hidden = true;
   notificacoesBotao.setAttribute("aria-expanded", "false");
+  if (["curtida_story", "mencao_story"].includes(notificacao.tipo)) { window.ivOpenStoryNotification?.(notificacao); return; }
   if (notificacao.tipo === "novo_seguidor") { window.showPage?.(publicProfileLink(notificacao.atorUid)); return; }
   if (notificacao.tipo === "mencao" && notificacao.postId) { window.showPage?.(`post-${notificacao.postId}`); abrirPostCompartilhado(); return; }
   if (notificacao.tipo === "aviso_admin" && !notificacao.postId) {
-    if (notificacao.id?.startsWith("projeto--")) window.showPage?.("projetos/meus");
     return;
   }
   window.showPage?.("comunidade");
@@ -4519,7 +4523,6 @@ async function carregarDenunciasAdmin(forcar = false) {
 }
 async function carregarAdminAba(tab, forcar = false) {
   if (!usuarioEhAdmin()) return;
-  if (tab === "projetos") { await ivProjectAdminLoad(); return; }
   prepararAdminDadosLeves();
   if (tab === "dashboard") {
     renderizarAdminDashboard();
@@ -5010,10 +5013,7 @@ function publicProfileTrigger(el, uid) {
   el.addEventListener("keydown", event => { if (event.key === "Enter" || event.key === " ") abrir(event); });
 }
 function publicProfileSelectTab(tab) {
-  if (tab === "projects" && pp("tab-projects").hidden) tab = "posts";
   publicProfileTab = tab;
-  pp("tab-projects").setAttribute("aria-pressed", String(tab === "projects"));
-  pp("project-list").hidden = tab !== "projects";
   pp("tab-posts").setAttribute("aria-pressed", String(tab === "posts"));
   pp("tab-about").setAttribute("aria-pressed", String(tab === "about"));
   pp("post-list").hidden = tab !== "posts";
@@ -5024,7 +5024,6 @@ function publicProfileRender() {
   if (document.body.dataset.activePage !== "perfil-publico") return;
   const route = location.hash.slice(1);
   if (route !== publicProfileRoute) {
-    pp("tab-projects").hidden = true; pp("project-list").hidden = true; ivPProfileKey.public = ""; ivPProfileEpoch.public++;
     publicProfileRoute = route; publicProfileUid = ""; publicProfileLimit = 6; publicProfileTab = "posts";
     publicProfileStatsKey = ""; publicProfileStatsVersion++; publicProfileStatsResult = null;
   }
@@ -5045,7 +5044,6 @@ function publicProfileRender() {
     return;
   }
   publicProfileUid = uid;
-  ivProjectProfileLoad("public", uid);
   followSyncView();
   pp("status").hidden = true; pp("content").hidden = false;
   const nome = obterNomePorUid(uid, posts[0]?.autor || "Usuário");
@@ -5054,6 +5052,7 @@ function publicProfileRender() {
   pp("handle").textContent = handle ? `@${handle}` : "Membro da comunidade";
   pp("toolbar-name").textContent = handle ? `@${handle}` : "Perfil público";
   aplicarAvatar(pp("avatar"), uid, nome);
+  window.ivStoriesSyncProfile?.();
   ivRenderDetails("public",perfil); ivShowCover("public",uid,perfil?.capaVersao);
   pp("verified").replaceChildren(); if (uidEhAdminPublico(uid)) pp("verified").append(criarSeloVerificado());
   const membro = perfil?.criadoEm?.toDate?.();
@@ -5126,7 +5125,6 @@ async function publicProfileLoadStats(uid,posts) {
 }
 pp("back").addEventListener("click", () => { if (history.state?.ivProfileFromFeed) history.back(); else window.showPage?.("comunidade"); });
 pp("tab-posts").addEventListener("click",()=>publicProfileSelectTab("posts"));
-pp("tab-projects").addEventListener("click",()=>publicProfileSelectTab("projects"));
 pp("tab-about").addEventListener("click",()=>publicProfileSelectTab("about"));
 pp("more").addEventListener("click",()=>{publicProfileLimit+=6;publicProfileRender();});
 pp("edit").addEventListener("click",()=>{ if (auth.currentUser?.uid !== publicProfileUid) return; window.showPage?.("perfil"); abrirEditorPerfil(); });
@@ -5281,7 +5279,7 @@ followSearch.addEventListener("input",followRenderDialog);
 document.getElementById("follow-dialog-close").addEventListener("click",()=>followDialog.close());
 followDialog.addEventListener("click",e=>{if(e.target===followDialog){const r=followDialog.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)followDialog.close();}});
 document.addEventListener("site:pagechange",followSyncView);
-// Inicialização do perfil adiada até a vitrine estar disponível.
+publicProfileRender(); followSyncView();
 
 // Configurações pessoais ficam recolhidas, sem expor informações no perfil público.
 const igAccountToggle = document.getElementById("ig-account-toggle");
@@ -5359,7 +5357,8 @@ function sugestoesHashtag(busca){
   return tags.filter(t=>normalizarBuscaFeed(t.tag).startsWith(normalizarBuscaFeed(busca))).slice(0,6);
 }
 let mencaoListaId = 0;
-function instalarMencoes(input) {
+function instalarMencoes(input, { somenteMencoes = false } = {}) {
+  const resolverAlvo = somenteMencoes ? alvoMencao : alvoSugestao;
   const lista = document.createElement("div");
   lista.className = "iv-mention-list";
   lista.id = `iv-mention-list-${++mencaoListaId}`;
@@ -5375,7 +5374,7 @@ function instalarMencoes(input) {
     input.setAttribute("aria-expanded", "false");
   }
   function selecionar(i) {
-    const alvo = alvoSugestao(input), perfil = opcoes[i];
+    const alvo = resolverAlvo(input), perfil = opcoes[i];
     if (!alvo || !perfil) return fechar();
     const sufixo = input.value.slice(alvo.fim);
     const insercao = `${perfil.tag?perfil.literal:`@${perfil.handle}`}${/^\s/.test(sufixo) ? "" : " "}`;
@@ -5389,7 +5388,7 @@ function instalarMencoes(input) {
     if (lista.children[ativo]) input.setAttribute("aria-activedescendant",lista.children[ativo].id);
   }
   function atualizar() {
-    const alvo = alvoSugestao(input);
+    const alvo = resolverAlvo(input);
     if (!alvo || !auth.currentUser || input.disabled) return fechar();
     const busca = alvo.busca;
     lista.setAttribute("aria-label",alvo.tipo==="hashtag"?"Sugestões de hashtags":"Sugestões de usuários");
@@ -5506,54 +5505,139 @@ window.visualViewport?.addEventListener('resize',ivSearchViewport,{passive:true}
 ivSearch.addEventListener('focusin',ivSearchViewport);
 ivSearchRoute();
 
-// Vitrine de projetos — submissões privadas até aprovação administrativa.
-const ivP = id => document.getElementById(id);
-const ivPCategories = ['Meio ambiente','Tecnologia','Empreendedorismo','Educação','Energia','Agricultura','Outros'];
-const ivPStages = ['Ideia inicial','Em desenvolvimento','Concluído'];
-const ivPStatuses = {rascunho:'Rascunho',pendente:'Aguardando análise',aprovado:'Aprovado',recusado:'Recusado'};
-const ivPCollection = collection(db,'projetos');
-let ivPRouteEpoch=0, ivPAdminEpoch=0, ivPProfileEpoch={own:0,public:0},ivPProfileKey={own:'',public:''};
-function ivPEl(tag,cls,text){const el=document.createElement(tag);if(cls)el.className=cls;if(text!==undefined)el.textContent=text;return el;}
-function ivPButton(text,fn,primary=false){const b=ivPEl('button',primary?'iv-project-primary':'iv-project-secondary',text);b.type='button';b.addEventListener('click',fn);return b;}
-function ivPGo(route){window.showPage?.(route);}
-function ivPRequire(route){if(auth.currentUser){ivPGo(route);return;}abrirJanelaAuth('login','Entre na sua conta para gerenciar projetos.');}
-function ivPHeading(root,title,desc){root.append(ivPEl('h2','iv-project-title',title),ivPEl('p','iv-project-muted',desc));}
-function ivPStatus(root,text){root.replaceChildren(ivPEl('p','iv-project-empty',text));}
-function ivPImage(p){if(typeof p.imagem==='string'&&/^data:image\/jpeg;base64,/.test(p.imagem)){const img=ivPEl('img','iv-project-image');img.src=p.imagem;img.alt='';img.loading='lazy';return img;}return ivPEl('div','iv-project-placeholder','✳');}
-function ivPCard(p,own=false){const card=ivPEl('article','iv-project-card');const open=ivPEl('button','iv-project-card-open');open.type='button';open.append(ivPImage(p));const content=ivPEl('div','iv-project-card-copy');content.append(ivPEl('small','iv-project-kicker',p.categoria),ivPEl('h3','',p.titulo),ivPEl('p','iv-project-description',p.descricao),ivPEl('small','iv-project-muted',p.andamento));if(own)content.append(ivPEl('span','iv-project-status',ivPStatuses[p.status]||p.status));open.append(content);open.addEventListener('click',()=>ivPGo('projeto/'+p.id));card.append(open);return card;}
-function ivPDocs(snap){return snap.docs.map(d=>({...d.data(),id:d.id}));}
-function ivPTime(p){return p.atualizadoEm?.seconds||0;}
-function ivPRenderCards(root,list,own=false){root.replaceChildren();if(!list.length){root.append(ivPEl('p','iv-project-empty',own?'Você ainda não tem projetos.':'Nenhum projeto encontrado.'));return;}list.slice().sort((a,b)=>ivPTime(b)-ivPTime(a)).forEach(p=>root.append(ivPCard(p,own)));}
-async function ivPShowList(root,epoch,own){ivPHeading(root,own?'Meus projetos':'Vitrine de projetos',own?'Acompanhe seus envios e o resultado das análises.':'Conheça iniciativas aprovadas pela equipe do Inovação Verde.');const user=auth.currentUser;if(own&&!user){root.append(ivPButton('Entrar',()=>ivPRequire('projetos/meus'),true));return;}
- const filters=ivPEl('div','iv-project-filters');const search=ivPEl('input');search.type='search';search.placeholder='Pesquisar projetos';search.setAttribute('aria-label','Pesquisar projetos');const cat=ivPEl('select');cat.setAttribute('aria-label','Categoria');for(const t of ['Todas as categorias',...ivPCategories]){const o=ivPEl('option','',t);cat.append(o);}filters.append(search,cat);root.append(filters);const grid=ivPEl('div','iv-project-grid'), more=ivPButton('Carregar mais',()=>load());more.hidden=true;root.append(grid,more);ivPStatus(grid,'Carregando projetos…');let list=[],last=null,busy=false;
- const valid=()=>epoch===ivPRouteEpoch&&(!own||auth.currentUser?.uid===user.uid);const norm=t=>String(t||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();function render(){ivPRenderCards(grid,list.filter(p=>(cat.selectedIndex===0||p.categoria===cat.value)&&norm(p.titulo+' '+p.descricao).includes(norm(search.value))),own);}search.addEventListener('input',render);cat.addEventListener('change',render);
- async function load(){if(busy||!valid())return;busy=true;more.disabled=true;try{const constraints=[where(own?'uid':'status','==',own?user.uid:'aprovado'),limit(24)];if(last)constraints.splice(1,0,startAfter(last));const snap=await getDocs(query(ivPCollection,...constraints));if(!valid())return;list.push(...ivPDocs(snap));last=snap.docs.at(-1)||last;render();more.hidden=snap.size<24;}catch(e){if(valid())ivPStatus(grid,'Não foi possível carregar os projetos. Verifique a conexão e as permissões.');}finally{busy=false;more.disabled=false;}}await load();}
-function ivPField(form,label,key,max,value='',area=false){const wrap=ivPEl('label','iv-project-field');wrap.append(ivPEl('span','',label));const input=ivPEl(area?'textarea':'input');input.name=key;input.maxLength=max;input.value=value;input.required=key!=='equipe';if(area)input.rows=3;wrap.append(input);form.append(wrap);return input;}
-function ivPSelect(form,label,key,options,value){const wrap=ivPEl('label','iv-project-field');wrap.append(ivPEl('span','',label));const select=ivPEl('select');select.name=key;for(const t of options)select.append(ivPEl('option','',t));select.value=value||options[0];wrap.append(select);form.append(wrap);}
-async function ivPForm(root,epoch,id){const user=auth.currentUser;if(!user){ivPHeading(root,'Novo projeto','Entre na sua conta para enviar um projeto.');root.append(ivPButton('Entrar',()=>ivPRequire('projetos/novo'),true));return;}let old=null;if(id){try{const snap=await getDoc(doc(ivPCollection,id));if(!snap.exists())throw Error();old={...snap.data(),id};if(old.uid!==user.uid||!['rascunho','recusado'].includes(old.status))throw Error();}catch(e){if(epoch===ivPRouteEpoch)ivPStatus(root,'Este projeto não pode ser editado.');return;}}if(epoch!==ivPRouteEpoch||auth.currentUser?.uid!==user.uid)return;
- ivPHeading(root,old?'Editar projeto':'Novo projeto','O projeto só será exibido publicamente após aprovação da equipe.');const form=ivPEl('form','iv-project-form');root.append(form);let step=0;const groups=[0,1,2].map(()=>ivPEl('div','iv-project-fields'));const steps=ivPEl('p','iv-project-kicker');form.append(steps,...groups);ivPField(groups[0],'Nome do projeto','titulo',90,old?.titulo);ivPSelect(groups[0],'Categoria','categoria',ivPCategories,old?.categoria);ivPSelect(groups[0],'Situação','andamento',ivPStages,old?.andamento);ivPField(groups[0],'Equipe ou instituição (opcional)','equipe',100,old?.equipe);
- ivPField(groups[1],'Descrição','descricao',700,old?.descricao,true);ivPField(groups[1],'Problema identificado','problema',600,old?.problema,true);ivPField(groups[1],'Solução proposta','solucao',800,old?.solucao,true);ivPField(groups[2],'Impacto esperado','impacto',600,old?.impacto,true);
- let image=old?.imagem||'',processing=false,saving=false;const preview=ivPEl('div','iv-project-upload-preview');if(image)preview.append(ivPImage({imagem:image}));const fileLabel=ivPEl('label','iv-project-field');fileLabel.append(ivPEl('span','','Foto de capa (opcional)'));const file=ivPEl('input');file.type='file';file.accept='image/*';fileLabel.append(file);groups[2].append(fileLabel,preview);const remove=ivPButton('Remover foto',()=>{image='';file.value='';preview.replaceChildren();remove.hidden=true;});remove.hidden=!image;groups[2].append(remove);
- const message=ivPEl('p','iv-project-muted');message.setAttribute('role','status');const actions=ivPEl('div','iv-project-actions');const back=ivPButton('Voltar',()=>{step--;show();}),next=ivPButton('Continuar',()=>{if(validate(step)){step++;show();}},true),draft=ivPButton('Salvar rascunho',()=>save('rascunho')),submit=ivPButton('Enviar para análise',()=>save('pendente'),true);actions.append(back,next,draft,submit);form.append(message,actions);
- function show(){steps.textContent='Etapa '+(step+1)+' de 3 · '+['Informações básicas','Problema e solução','Impacto e imagem'][step];groups.forEach((g,i)=>g.hidden=i!==step);back.hidden=step===0;next.hidden=step===2;submit.hidden=step!==2;draft.hidden=step!==2;}
- function validate(i){for(const e of groups[i].querySelectorAll('[required]')){if(!e.value.trim()){e.reportValidity();message.textContent='Preencha os campos obrigatórios.';return false;}}message.textContent='';return true;}
- file.addEventListener('change',async()=>{if(!file.files[0])return;processing=true;file.disabled=true;submit.disabled=draft.disabled=true;message.textContent='Preparando imagem…';try{image=await comprimirImagem(file.files[0],240000);preview.replaceChildren(ivPImage({imagem:image}));remove.hidden=false;message.textContent='';}catch(e){message.textContent=e.message||'Não foi possível preparar a imagem.';}finally{processing=false;file.disabled=false;submit.disabled=draft.disabled=false;}});
- async function save(status){if(saving||processing||auth.currentUser?.uid!==user.uid)return;for(let i=0;i<3;i++){if([...groups[i].querySelectorAll('[required]')].some(e=>!e.value.trim())){step=i;show();validate(i);return;}}const data={};for(const k of ['titulo','categoria','andamento','equipe','descricao','problema','solucao','impacto'])data[k]=form.elements[k].value.trim();Object.assign(data,{uid:user.uid,status,imagem:image,motivo:'',atualizadoEm:serverTimestamp(),criadoEm:old?.criadoEm||serverTimestamp()});saving=true;submit.disabled=draft.disabled=back.disabled=true;message.textContent='Salvando…';try{if(old)await setDoc(doc(ivPCollection,old.id),data);else await addDoc(ivPCollection,data);ivPProfileKey.own='';if(epoch===ivPRouteEpoch)ivPGo('projetos/meus');}catch(e){message.textContent='Não foi possível salvar. Confira a conexão e tente novamente.';}finally{saving=false;submit.disabled=draft.disabled=back.disabled=false;}}
- form.addEventListener('submit',e=>{e.preventDefault();if(step<2){if(validate(step)){step++;show();}}else save('pendente');});show();}
-function ivPDetails(root,p,privateView=false){root.append(ivPEl('div','iv-project-kicker',p.categoria+' · '+p.andamento),ivPEl('h2','iv-project-title',p.titulo));if(p.imagem)root.append(ivPImage(p));const author=ivPButton('Por '+obterNomePorUid(p.uid,'Membro da comunidade'),()=>{if(adminModalAberto)fecharAdminModal();ivPGo(publicProfileLink(p.uid));});root.append(author);if(privateView){root.append(ivPEl('p','iv-project-status',ivPStatuses[p.status]||p.status));if(p.status==='recusado')root.append(ivPEl('p','iv-project-review-note','Motivo da recusa: '+p.motivo));}for(const [label,key] of [['Sobre o projeto','descricao'],['Problema identificado','problema'],['Solução proposta','solucao'],['Impacto esperado','impacto'],['Equipe ou instituição','equipe']])if(p[key]){const b=ivPEl('div','iv-project-detail-block');b.append(ivPEl('h3','',label),ivPEl('p','',p[key]));root.append(b);}}
-async function ivPDetail(root,epoch,id){ivPStatus(root,'Carregando projeto…');try{const snap=await getDoc(doc(ivPCollection,id));if(epoch!==ivPRouteEpoch)return;if(!snap.exists())throw Error();const p={...snap.data(),id};if(p.status!=='aprovado'&&p.uid!==auth.currentUser?.uid&&!usuarioEhAdmin())throw Error();root.replaceChildren();const box=ivPEl('article','iv-project-detail');ivPDetails(box,p,p.uid===auth.currentUser?.uid||usuarioEhAdmin());const actions=ivPEl('div','iv-project-actions');if(p.status==='aprovado')actions.append(ivPButton('Compartilhar',async()=>{const url=location.href;try{if(navigator.share){await navigator.share({title:p.titulo,url});return;}await navigator.clipboard.writeText(url);mostrarMensagem('Link copiado.');}catch(e){if(e.name!=='AbortError')window.prompt('Copie o link:',url);}}));if(p.uid===auth.currentUser?.uid){if(['rascunho','recusado'].includes(p.status))actions.append(ivPButton('Editar e enviar',()=>ivPGo('projetos/editar/'+id),true));actions.append(ivPButton('Excluir projeto',async()=>{if(!confirm('Excluir este projeto definitivamente?'))return;try{await deleteDoc(doc(ivPCollection,id));ivPProfileKey.own='';ivPGo('projetos/meus');}catch(e){alert('Não foi possível excluir.');}}));}box.append(actions);root.append(box);}catch(e){if(epoch===ivPRouteEpoch)ivPStatus(root,'Projeto indisponível ou ainda não aprovado.');}}
-function ivPRoute(){const epoch=++ivPRouteEpoch;if(document.body.dataset.activePage!=='projetos')return;const root=ivP('iv-project-body'),route=location.hash.slice(1);root.replaceChildren();if(route==='projetos/meus')ivPShowList(root,epoch,true);else if(route==='projetos/novo')ivPForm(root,epoch);else if(/^projetos\/editar\/[A-Za-z0-9_-]+$/.test(route))ivPForm(root,epoch,route.split('/')[2]);else if(/^projeto\/[A-Za-z0-9_-]+$/.test(route))ivPDetail(root,epoch,route.split('/')[1]);else ivPShowList(root,epoch,false);}
-for(const b of document.querySelectorAll('[data-project-route]'))b.addEventListener('click',()=>{const route=b.dataset.projectRoute;if(route==='praticas')ivPGo(route);else ivPRequire(route);});
-// Somente aprovados nos perfis, inclusive no perfil do próprio autor.
-function ivPOwnTab(projects){const tabs=ivP('iv-own-project-tabs');projects=projects&&!tabs.hidden;ivP('iv-own-post-tab').setAttribute('aria-pressed',String(!projects));ivP('iv-own-project-tab').setAttribute('aria-pressed',String(projects));ivP('iv-own-project-list').hidden=!projects;ivP('perfil-lista-posts').hidden=projects;document.querySelector('#perfil .perfil-publicacoes').classList.toggle('iv-project-own-active',projects);}
-ivP('iv-own-post-tab').addEventListener('click',()=>ivPOwnTab(false));ivP('iv-own-project-tab').addEventListener('click',()=>ivPOwnTab(true));
-async function ivProjectProfileLoad(type,uid){if(!uid)return;const key=uid;if(ivPProfileKey[type]===key)return;ivPProfileKey[type]=key;const epoch=++ivPProfileEpoch[type];const tab=ivP(type==='own'?'iv-own-project-tabs':'public-profile-tab-projects'),list=ivP(type==='own'?'iv-own-project-list':'public-profile-project-list');tab.hidden=true;list.hidden=true;list.replaceChildren();if(type==='own'){ivPOwnTab(false);document.querySelector('#perfil .perfil-publicacoes').classList.remove('iv-project-has-projects');}else if(publicProfileTab==='projects')publicProfileSelectTab('posts');try{const snap=await getDocs(query(ivPCollection,where('uid','==',uid),where('status','==','aprovado'),limit(60)));if(epoch!==ivPProfileEpoch[type]||ivPProfileKey[type]!==key)return;const items=ivPDocs(snap);if(!items.length)return;tab.hidden=false;ivPRenderCards(list,items);if(type==='own')document.querySelector('#perfil .perfil-publicacoes').classList.add('iv-project-has-projects');}catch(e){if(epoch===ivPProfileEpoch[type])ivPProfileKey[type]='';}}
-function ivPResetProfiles(){for(const type of ['own','public']){ivPProfileKey[type]='';ivPProfileEpoch[type]++;}ivP('iv-own-project-tabs').hidden=true;ivPOwnTab(false);document.querySelector('#perfil .perfil-publicacoes').classList.remove('iv-project-has-projects');ivP('public-profile-tab-projects').hidden=true;ivP('public-profile-project-list').hidden=true;if(publicProfileTab==='projects')publicProfileSelectTab('posts');}
-document.addEventListener('site:pagechange',e=>{ivPRoute();if(e.detail.page==='perfil')ivProjectProfileLoad('own',auth.currentUser?.uid);else{ivPProfileKey.own='';ivPProfileEpoch.own++;}if(e.detail.page!=='perfil-publico'){ivPProfileKey.public='';ivPProfileEpoch.public++;ivP('public-profile-tab-projects').hidden=true;ivP('public-profile-project-list').hidden=true;}});
-onAuthStateChanged(auth,()=>{ivPResetProfiles();if(document.body.dataset.activePage==='perfil')ivProjectProfileLoad('own',auth.currentUser?.uid);if(document.body.dataset.activePage==='perfil-publico'&&publicProfileUid)ivProjectProfileLoad('public',publicProfileUid);if(document.body.dataset.activePage==='projetos')ivPRoute();});
-// Administração: transação de análise impede aprovar um envio já alterado/retirado.
-async function ivProjectAdminLoad(){if(!usuarioEhAdmin())return;const epoch=++ivPAdminEpoch,filter=ivP('iv-project-admin-filter').value,root=ivP('iv-project-admin-list'),msg=ivP('iv-project-admin-status');root.replaceChildren();msg.textContent='Carregando…';try{const snap=await getDocs(query(ivPCollection,where('status','==',filter),limit(50)));if(epoch!==ivPAdminEpoch||!usuarioEhAdmin())return;msg.textContent=snap.empty?'Nenhum projeto nesta situação.':`${snap.size} projeto(s)${snap.size===50?' · primeiros 50':''}`;for(const p of ivPDocs(snap).sort((a,b)=>ivPTime(b)-ivPTime(a))){const article=ivPEl('article','iv-project-detail');ivPDetails(article,p,true);const actions=ivPEl('div','iv-project-actions');if(p.status==='pendente'){const reason=ivPEl('textarea','iv-project-review-reason');reason.placeholder='Motivo da recusa (obrigatório para recusar)';reason.maxLength=200;reason.rows=2;reason.setAttribute('aria-label','Motivo da recusa');article.append(reason);const approve=ivPButton('Aprovar',()=>review('aprovado'),true),reject=ivPButton('Recusar',()=>review('recusado'));actions.append(reject,approve);async function review(status){const motivo=status==='recusado'?reason.value.trim():'';if(status==='recusado'&&!motivo){reason.focus();msg.textContent='Informe o motivo da recusa.';return;}approve.disabled=reject.disabled=true;try{const admin=auth.currentUser;if(!usuarioEhAdmin(admin))throw Error();await runTransaction(db,async tx=>{const ref=doc(ivPCollection,p.id),current=await tx.get(ref);if(!current.exists()||current.data().status!=='pendente')throw Error('Projeto já analisado.');tx.update(ref,{status,motivo,atualizadoEm:serverTimestamp()});if(current.data().uid!==admin.uid){const n=doc(collection(db,'notificacoes',current.data().uid,'itens'));const nr=doc(db,'notificacoes',current.data().uid,'itens','projeto--'+n.id);tx.set(nr,{destinatarioUid:current.data().uid,atorUid:admin.uid,tipo:'aviso_admin',postId:'',comentarioId:'',respostaId:'',titulo:status==='aprovado'?'Seu projeto foi aprovado!':'Seu projeto precisa de ajustes',texto:(status==='aprovado'?current.data().titulo+' já está disponível na vitrine.':motivo).slice(0,240),lida:false,criadoEm:serverTimestamp()});}});ivPResetProfiles();await ivProjectAdminLoad();}catch(e){msg.textContent=e.message==='Projeto já analisado.'?e.message:'Não foi possível concluir a análise. Confira as permissões.';}finally{approve.disabled=reject.disabled=false;}}}else actions.append(ivPButton('Remover projeto',async()=>{if(!confirm('Remover este projeto definitivamente?'))return;try{await deleteDoc(doc(ivPCollection,p.id));ivPResetProfiles();await ivProjectAdminLoad();}catch(e){msg.textContent='Não foi possível remover.';}}));article.append(actions);root.append(article);}}catch(e){if(epoch===ivPAdminEpoch)msg.textContent='Não foi possível carregar os projetos. Confira as regras do Firebase.';}}
-ivP('iv-project-admin-filter').addEventListener('change',ivProjectAdminLoad);ivP('iv-project-admin-refresh').addEventListener('click',ivProjectAdminLoad);
-if(document.body.dataset.activePage==='projetos')ivPRoute();
-
-publicProfileRender(); followSyncView();
+// Stories: public metadata, lazy media, private per-viewer reactions.
+(() => {
+  const $ = id => document.getElementById(id);
+  const editor=$('iv-story-editor'), viewer=$('iv-story-viewer'), strip=$('ivs-strip');
+  const colors=['#174f39','#369667','#212d49','#955648','#7760a5','#252525'];
+  const positions=['centro','topo','baixo'];
+  const DAY=86400000, DURATION=8500, MAX_MENTIONS=4;
+  let records=[], stop=null, loading=false, feedError='', cutoff=0, uidKey='', seen=new Set(), groups=[], groupIndex=0, storyIndex=0, current=null, serial=0, elapsed=0, lastFrame=0, raf=0, paused=false, held=false, ready=false, viewReady=false, liked=false, reactionBusy=false, ownerBusy=false, dialog=null;
+  let kind='texto', color=colors[0], bold=true, position='centro', photo='', photoBusy=false, publishing=false, editorSerial=0;
+  const el=(tag,cls,txt)=>{const node=document.createElement(tag);if(cls)node.className=cls;if(txt!==undefined)node.textContent=txt;return node;};
+  const btn=(cls,txt,fn)=>{const b=el('button',cls,txt);b.type='button';b.addEventListener('click',fn);return b;};
+  const active=s=>s?.createdAt?.toMillis?.()>Date.now()-DAY;
+  const key=()=>`iv-stories-seen:${auth.currentUser?.uid||'guest'}`;
+  function loadSeen(){uidKey=key();try{seen=new Set(JSON.parse(localStorage.getItem(uidKey)||'[]').slice(-500));}catch{seen=new Set();}}
+  function markSeen(id){seen.add(id);try{localStorage.setItem(uidKey,JSON.stringify([...seen].slice(-500)));}catch{}}
+  function sortedGroups(){const map=new Map();for(const s of records.filter(active)){if(!map.has(s.uid))map.set(s.uid,[]);map.get(s.uid).push(s);}const out=[...map].map(([uid,items])=>({uid,items:items.sort((a,b)=>a.createdAt.toMillis()-b.createdAt.toMillis())}));return out.sort((a,b)=>Number(b.uid===auth.currentUser?.uid)-Number(a.uid===auth.currentUser?.uid)||Number(a.items.every(x=>seen.has(x.id)))-Number(b.items.every(x=>seen.has(x.id)))||b.items.at(-1).createdAt.toMillis()-a.items.at(-1).createdAt.toMillis());}
+  function avatar(uid){const a=el('span','ivs-avatar');aplicarAvatar(a,uid,uid===auth.currentUser?.uid?auth.currentUser.displayName||'Você':'Usuário');return a;}
+  function syncProfile(){for(const [node,uid] of [[document.querySelector('#perfil-conteudo .ig-profile-header .ig-avatar'),auth.currentUser?.uid],[$('public-profile-avatar'),publicProfileUid]]){if(!node)continue;const g=sortedGroups().find(x=>x.uid===uid);node.classList.toggle('ivs-profile-ring',!!g);node.classList.toggle('seen',!!g&&g.items.every(x=>seen.has(x.id)));if(g){node.setAttribute('role','button');node.setAttribute('tabindex','0');node.setAttribute('aria-label','Visualizar stories');node.removeAttribute('aria-hidden');node.onclick=()=>openViewer(uid);node.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openViewer(uid);}};}else{node.removeAttribute('role');node.removeAttribute('tabindex');node.removeAttribute('aria-label');if(node.id==='public-profile-avatar')node.setAttribute('aria-hidden','true');node.onclick=null;node.onkeydown=null;}}}
+  function renderStrip(){if(uidKey!==key())loadSeen();const gs=sortedGroups(), own=auth.currentUser?.uid;const prev=strip.scrollLeft;strip.replaceChildren();const ownGroup=gs.find(g=>g.uid===own);function item(g,isOwn){const wrap=el('div','ivs-item');const uid=g?.uid||own;const open=btn('ivs-open','',()=>g?openViewer(uid):openEditor());const ring=el('span','ivs-ring'+(!g?' empty':g.items.every(x=>seen.has(x.id))?' seen':''));ring.append(avatar(uid));open.append(ring,el('span','ivs-name',isOwn?'Seu story':obterNomePorUid(uid).split(' ')[0]));wrap.append(open);if(isOwn&&g){const add=btn('ivs-add','+',openEditor);add.setAttribute('aria-label','Adicionar story');wrap.append(add);}else if(isOwn){const add=el('span','ivs-add','+');add.setAttribute('aria-hidden','true');add.style.pointerEvents='none';wrap.append(add);}strip.append(wrap);}
+    item(ownGroup,true);gs.filter(g=>g.uid!==own).forEach(g=>item(g,false));strip.scrollLeft=prev;$('iv-stories').hidden=false;$('ivs-strip-error').hidden=!feedError;$('ivs-strip-error').textContent=feedError;syncProfile();}
+  function stopFeed(){if(stop){stop();stop=null;}loading=false;}
+  function startFeed(force=false){const page=document.body.dataset.activePage;if(!['comunidade','perfil','perfil-publico'].includes(page)){if(!dialog)stopFeed();return;}if(stop&&!force)return;stopFeed();loading=true;cutoff=Date.now()-DAY;feedError='';renderStrip();stop=onSnapshot(query(collection(db,'stories'),where('createdAt','>',Timestamp.fromMillis(cutoff)),orderBy('createdAt','desc'),limit(80)),snap=>{records=snap.docs.map(d=>({id:d.id,...d.data()})).filter(active);loading=false;feedError='';renderStrip();if(current&&!records.some(r=>r.id===current.id)&&!active(current))advance(1);},err=>{console.error('Stories:',err);loading=false;feedError='Não foi possível carregar os stories.';renderStrip();});}
+  function showDialog(d){if(dialog)return false;dialog=d;try{d.showModal();}catch{dialog=null;return false;}history.pushState({...history.state,ivStoryDialog:d.id},'',location.href);return true;}
+  function closeNow(){const d=dialog;dialog=null;serial++;editorSerial++;cancelAnimationFrame(raf);ready=false;held=false;current=null;photoBusy=false;publishing=false;if(d?.open)d.close();$('ivs-image').removeAttribute('src');$('ivs-preview-image').removeAttribute('src');$('ivs-view-list').hidden=true;renderStrip();}
+  function closeDialog(){if(!dialog)return;if(history.state?.ivStoryDialog===dialog.id){history.back();}else closeNow();}
+  window.addEventListener('popstate',()=>{if(dialog&&history.state?.ivStoryDialog!==dialog.id)closeNow();});
+  document.addEventListener('site:pagechange',()=>{if(dialog&&history.state?.ivStoryDialog!==dialog.id)closeNow();startFeed();syncProfile();});
+  for(const d of [editor,viewer]){d.querySelectorAll('[data-ivs-close]').forEach(b=>b.addEventListener('click',closeDialog));d.addEventListener('cancel',e=>{e.preventDefault();closeDialog();});}
+  const storyTextInput=$('ivs-text');
+  const storySuggestions=instalarMencoes(storyTextInput,{somenteMencoes:true});
+  storyTextInput.after(storySuggestions);
+  function closeStorySuggestions(){storySuggestions.hidden=true;storyTextInput.setAttribute('aria-expanded','false');storyTextInput.removeAttribute('aria-activedescendant');}
+  function storyMentionRecipients(text, uid){
+    const profiles=perfisPorHandle(), recipients=new Set();
+    for(const token of tokensMencao(text)){const person=profiles.get(token.handle);if(person&&person.uid!==uid)recipients.add(person.uid);}
+    return recipients;
+  }
+  function renderStoryText(target,text,interactive=false){
+    target.replaceChildren();text=String(text||'');const profiles=perfisPorHandle();let offset=0;
+    for(const token of tokensMencao(text)){
+      const person=profiles.get(token.handle);if(!person)continue;
+      target.append(document.createTextNode(text.slice(offset,token.inicio)));
+      const mention=el(interactive?'a':'span','ivs-mention',token.literal);
+      if(interactive){
+        const route=publicProfileLink(person.uid);mention.href='#'+route;mention.setAttribute('aria-label','Abrir perfil de '+token.literal);
+        mention.addEventListener('click',event=>{
+          if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
+          event.preventDefault();event.stopPropagation();
+          const state={...history.state};delete state.ivStoryDialog;
+          if(dialog===viewer&&history.state?.ivStoryDialog===viewer.id){
+            closeNow();history.replaceState(state,'','#'+route);window.showPage?.(route,false);
+          }else{closeNow();window.showPage?.(route);}
+        });
+      }
+      target.append(mention);offset=token.fim;
+    }
+    target.append(document.createTextNode(text.slice(offset)));
+  }
+  function editorRender(){const text=$('ivs-text').value;$('ivs-count').textContent=`${text.length}/200`;$('ivs-preview').style.backgroundColor=color;$('ivs-preview').style.alignItems=position==='topo'?'flex-start':position==='baixo'?'flex-end':'center';$('ivs-preview').style.padding='15px';renderStoryText($('ivs-preview-text'),text||(kind==='texto'?'Escreva algo...':''));$('ivs-preview-text').style.fontWeight=bold?'750':'400';$('ivs-preview-image').hidden=kind!=='foto'||!photo;if(photo&&kind==='foto')$('ivs-preview-image').src=photo;else $('ivs-preview-image').removeAttribute('src');$('ivs-pick').hidden=kind!=='foto'||!!photo;$('ivs-change').hidden=kind!=='foto'||!photo;$('ivs-bold').setAttribute('aria-pressed',String(bold));$('ivs-position').textContent='Posição: '+position;$('ivs-publish').disabled=photoBusy||publishing||(kind==='texto'?!text.trim():!photo);$('ivs-publish').textContent=publishing?'Publicando…':photoBusy?'Preparando foto…':'Compartilhar story';editor.querySelectorAll('[data-ivs-kind]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.ivsKind===kind)));editor.querySelectorAll('[data-ivs-color]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.ivsColor===color)));}
+  function openEditor(){if(!usuarioPodeInteragir()||!showDialog(editor))return;editorSerial++;kind='texto';color=colors[0];bold=true;position='centro';photo='';photoBusy=false;publishing=false;$('ivs-text').value='';closeStorySuggestions();$('ivs-file').value='';$('ivs-editor-error').textContent='';editorRender();}
+  editor.querySelectorAll('[data-ivs-kind]').forEach(b=>b.addEventListener('click',()=>{if(!publishing){kind=b.dataset.ivsKind;editorRender();}}));
+  for(const c of colors){const b=btn('','',()=>{color=c;editorRender();});b.dataset.ivsColor=c;b.style.backgroundColor=c;b.setAttribute('aria-label',`Cor ${c}`);editor.querySelector('.ivs-colors').append(b);}
+  $('ivs-text').addEventListener('input',editorRender);$('ivs-bold').onclick=()=>{bold=!bold;editorRender();};$('ivs-position').onclick=()=>{position=positions[(positions.indexOf(position)+1)%positions.length];editorRender();};$('ivs-pick').onclick=$('ivs-change').onclick=()=>{if(!publishing)$('ivs-file').click();};
+  $('ivs-file').addEventListener('change',async()=>{const f=$('ivs-file').files[0];$('ivs-file').value='';if(!f||publishing)return;const token=++editorSerial;photoBusy=true;$('ivs-editor-error').textContent='';editorRender();try{const result=await comprimirImagem(f,250000);if(token===editorSerial&&dialog===editor)photo=result;}catch(e){if(token===editorSerial)$('ivs-editor-error').textContent=e.message||'Não foi possível preparar a foto.';}finally{if(token===editorSerial){photoBusy=false;editorRender();}}});
+  $('ivs-publish').onclick=async()=>{if(publishing||photoBusy||!usuarioPodeInteragir())return;const text=$('ivs-text').value.trim();if(kind==='texto'?!text:!photo)return;const uid=auth.currentUser.uid, token=editorSerial;
+    if(tokensMencao(text).length&&(!publicProfileUsersReady||publicProfileUsersError)){$('ivs-editor-error').textContent='Não foi possível consultar os perfis para marcar pessoas. Tente novamente.';return;}
+    const recipients=storyMentionRecipients(text,uid);
+    if(recipients.size>MAX_MENTIONS){$('ivs-editor-error').textContent='Marque no máximo 4 pessoas por story.';return;}
+    closeStorySuggestions();publishing=true;editorRender();$('ivs-editor-error').textContent='';try{const ref=doc(collection(db,'stories'));const batch=writeBatch(db);batch.set(ref,{uid,createdAt:serverTimestamp()});batch.set(doc(db,'storyMedia',ref.id),{uid,kind,text,photo:kind==='foto'?photo:'',color,bold,position});
+    for(const destinatarioUid of recipients){batch.set(doc(db,'notificacoes',destinatarioUid,'itens',`mencao_story--${ref.id}--${uid}`),{destinatarioUid,atorUid:uid,tipo:'mencao_story',storyId:ref.id,lida:false,criadoEm:serverTimestamp()});}
+    await batch.commit();if(token===editorSerial&&dialog===editor)closeDialog();}catch(e){console.error(e);if(token===editorSerial)$('ivs-editor-error').textContent='Não foi possível publicar. Confira sua conexão e tente novamente.';}finally{if(token===editorSerial){publishing=false;editorRender();}}};
+  function openViewer(uid){if(dialog)return;groups=sortedGroups();groupIndex=groups.findIndex(g=>g.uid===uid);if(groupIndex<0)return;storyIndex=Math.max(0,groups[groupIndex].items.findIndex(s=>!seen.has(s.id)));if(showDialog(viewer))loadStory();}
+  // Open the exact story, even if it has fallen outside the 80-item feed.
+  let notificationOpenSerial=0;
+  window.ivOpenStoryNotification=async n=>{
+    const token=++notificationOpenSerial, uid=auth.currentUser?.uid;
+    if(!uid||uid!==n.destinatarioUid||!(/^[A-Za-z0-9]{20}$/).test(n.storyId||''))return;
+    try{
+      const snap=await getDocFromServer(doc(db,'stories',n.storyId));
+      if(token!==notificationOpenSerial||uid!==auth.currentUser?.uid||dialog)return;
+      const story=snap.exists()?{...snap.data(),id:snap.id}:null;
+      const owner=n.tipo==='mencao_story'?n.atorUid:uid;
+      if(!story||story.uid!==owner||!active(story)){alert('Este story expirou ou foi excluído.');return;}
+      if(window.showPage?.('comunidade')===false)return;
+      groups=sortedGroups();groupIndex=groups.findIndex(g=>g.uid===owner);
+      if(groupIndex<0){groups.unshift({uid:owner,items:[story]});groupIndex=0;}
+      const items=groups[groupIndex].items;
+      if(!items.some(x=>x.id===story.id)){items.push(story);items.sort((a,b)=>a.createdAt.toMillis()-b.createdAt.toMillis());}
+      storyIndex=items.findIndex(x=>x.id===story.id);
+      if(showDialog(viewer))loadStory();
+    }catch(e){if(token===notificationOpenSerial&&uid===auth.currentUser?.uid){console.warn('Abrir story:',e);alert('Não foi possível abrir o story. Tente novamente.');}}
+  };
+  function side(id,g,direction){const c=$(id);c.hidden=!g;c.replaceChildren();if(!g)return;const b=btn('','',()=>{groupIndex+=direction;storyIndex=direction<0?groups[groupIndex].items.length-1:0;loadStory();});b.append(avatar(g.uid),el('strong','',obterNomePorUid(g.uid)));c.append(b);}
+  function progress(){const spans=$('ivs-progress');spans.replaceChildren();for(let i=0;i<groups[groupIndex].items.length;i++){const s=el('span'),bar=el('i');bar.style.width=i<storyIndex?'100%':'0%';s.append(bar);spans.append(s);}}
+  function updatePause(){const b=$('ivs-pause');b.textContent=paused?'▶':'Ⅱ';b.setAttribute('aria-label',paused?'Continuar':'Pausar');}
+  function tick(t){if(!dialog||dialog!==viewer||!current)return;if(!active(current)){advance(1);return;}if(ready&&!paused&&!held&&$('ivs-view-list').hidden&&!document.hidden){elapsed+=lastFrame?Math.min(t-lastFrame,100):0;const bar=$('ivs-progress').children[storyIndex]?.firstChild;if(bar)bar.style.width=`${Math.min(100,elapsed/DURATION*100)}%`;if(elapsed>=DURATION){advance(1);return;}}lastFrame=t;raf=requestAnimationFrame(tick);}
+  function advance(dir){if(!dialog||dialog!==viewer)return;storyIndex+=dir;if(storyIndex>=groups[groupIndex].items.length){groupIndex++;storyIndex=0;}else if(storyIndex<0){if(groupIndex===0){storyIndex=0;}else{groupIndex--;storyIndex=groups[groupIndex].items.length-1;}}if(groupIndex>=groups.length){closeDialog();return;}loadStory();}
+  async function loadStory(){cancelAnimationFrame(raf);const token=++serial;current=groups[groupIndex]?.items[storyIndex];if(!active(current)){advance(1);return;}const s=current;elapsed=0;lastFrame=0;paused=false;held=false;ready=false;viewReady=false;liked=false;reactionBusy=false;ownerBusy=false;updatePause();$('ivs-view-list').hidden=true;$('ivs-loading').hidden=false;$('ivs-loading').textContent='Carregando…';$('ivs-content').style.backgroundColor=colors[0];$('ivs-caption').textContent='';$('ivs-image').hidden=true;$('ivs-image').removeAttribute('src');$('ivs-author').textContent=obterNomePorUid(s.uid);$('ivs-time').textContent=tempoRelativo(s.createdAt);aplicarAvatar($('ivs-avatar'),s.uid);const own=s.uid===auth.currentUser?.uid;$('ivs-views').hidden=!own;$('ivs-delete').hidden=!own;$('ivs-like').hidden=own||!auth.currentUser;$('ivs-like').disabled=true;$('ivs-like').setAttribute('aria-pressed','false');$('ivs-reaction-status').textContent='';progress();side('ivs-prev-user',groups[groupIndex-1],-1);side('ivs-next-user',groups[groupIndex+1],1);raf=requestAnimationFrame(tick);
+    try{const snap=await getDocFromServer(doc(db,'storyMedia',s.id));if(token!==serial||dialog!==viewer)return;if(!snap.exists()||!active(s))throw Error('Story indisponível');const m=snap.data();$('ivs-content').style.backgroundColor=colors.includes(m.color)?m.color:colors[0];$('ivs-content').style.alignItems=m.position==='topo'?'flex-start':m.position==='baixo'?'flex-end':'center';renderStoryText($('ivs-caption'),m.text||'',true);$('ivs-caption').style.fontWeight=m.bold?'750':'400';if(m.kind==='foto'&&/^data:image\/jpeg;base64,/.test(m.photo||'')){await carregarImagem(m.photo);if(token!==serial||dialog!==viewer)return;$('ivs-image').src=m.photo;$('ivs-image').hidden=false;}$('ivs-loading').hidden=true;ready=true;markSeen(s.id);renderStrip();recordView(s,token);}catch(e){if(token!==serial)return;$('ivs-loading').textContent='Story indisponível';ready=true;elapsed=DURATION-1800;console.warn('Story:',e);}}
+  async function recordView(s,token){const u=auth.currentUser;if(!u||u.uid===s.uid)return;try{const ref=doc(db,'stories',s.id,'views',u.uid);const was=await getDocFromServer(ref);if(!was.exists())await setDoc(ref,{uid:u.uid,seenAt:serverTimestamp(),liked:false});if(token===serial&&auth.currentUser?.uid===u.uid){liked=was.exists()&&was.data().liked===true;viewReady=true;$('ivs-like').disabled=false;$('ivs-like').setAttribute('aria-pressed',String(liked));}}catch(e){console.warn('Visualização:',e);}}
+  // Commit the reaction and notification together. A stable ID prevents duplicates.
+  async function commitStoryReaction(s,u,next){
+    const viewRef=doc(db,'stories',s.id,'views',u);
+    const notificationRef=doc(db,'notificacoes',s.uid,'itens',`curtida_story--${s.id}--${u}`);
+    return runTransaction(db,async tx=>{
+      const before=await tx.get(viewRef);
+      if(!before.exists())throw Error('Visualização indisponível');
+      if(before.data().liked===next)return next;
+      tx.update(viewRef,{liked:next});
+      if(next)tx.set(notificationRef,{destinatarioUid:s.uid,atorUid:u,tipo:'curtida_story',storyId:s.id,lida:false,criadoEm:serverTimestamp()});
+      else tx.delete(notificationRef);
+      return next;
+    });
+  }
+  $('ivs-like').onclick=async()=>{
+    if(!viewReady||reactionBusy||!current||!auth.currentUser||current.uid===auth.currentUser.uid)return;
+    const token=serial,s=current,u=auth.currentUser.uid,next=!liked;
+    reactionBusy=true;$('ivs-like').disabled=true;$('ivs-reaction-status').textContent='';
+    try{
+      const result=await commitStoryReaction(s,u,next);
+      if(token===serial&&auth.currentUser?.uid===u){liked=result;$('ivs-like').setAttribute('aria-pressed',String(liked));}
+    }catch(e){console.warn('Curtir story:',e);if(token===serial&&auth.currentUser?.uid===u)$('ivs-reaction-status').textContent='Não foi possível atualizar a curtida. Tente novamente.';}
+    finally{if(token===serial&&auth.currentUser?.uid===u){reactionBusy=false;$('ivs-like').disabled=false;}}
+  };
+  $('ivs-pause').onclick=()=>{paused=!paused;updatePause();};
+  viewer.querySelectorAll('.ivs-tap').forEach(b=>{let down=0;const release=()=>{held=false;};b.addEventListener('pointerdown',()=>{held=true;down=performance.now();});b.addEventListener('pointerup',release);b.addEventListener('pointercancel',()=>{release();down=0;});b.addEventListener('pointerleave',release);b.addEventListener('click',()=>{const long=down&&performance.now()-down>320;down=0;if(!long)advance(b.classList.contains('ivs-prev')?-1:1);});});
+  viewer.addEventListener('keydown',e=>{if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();advance(e.key==='ArrowLeft'?-1:1);}});
+  $('ivs-views').onclick=async()=>{if(!current||current.uid!==auth.currentUser?.uid)return;const token=serial,s=current;$('ivs-view-list').hidden=false;$('ivs-view-count').textContent='Carregando…';$('ivs-view-people').replaceChildren();try{const snap=await getDocs(query(collection(db,'stories',s.id,'views'),orderBy('seenAt','desc'),limit(100)));if(token!==serial)return;const items=snap.docs.map(d=>d.data());$('ivs-view-count').textContent=`${items.length===100?'100+':items.length} visualizações · ${items.filter(v=>v.liked).length} curtidas${items.length===100?' (entre as 100 mais recentes)':''}`;for(const v of items){const r=el('div','ivs-view-row');r.append(avatar(v.uid),el('b','',obterNomePorUid(v.uid)));if(v.liked)r.append(el('em','','♥'));$('ivs-view-people').append(r);}}catch(e){if(token===serial)$('ivs-view-count').textContent='Não foi possível carregar.';}};
+  $('ivs-views-close').onclick=()=>{$('ivs-view-list').hidden=true;};
+  $('ivs-delete').onclick=async()=>{if(ownerBusy||!current||current.uid!==auth.currentUser?.uid)return;paused=true;updatePause();if(!confirm('Excluir este story?'))return;const s=current,token=serial;ownerBusy=true;try{const batch=writeBatch(db);batch.delete(doc(db,'storyMedia',s.id));batch.delete(doc(db,'stories',s.id));await batch.commit();records=records.filter(r=>r.id!==s.id);renderStrip();if(token===serial)closeDialog();}catch(e){if(token===serial)alert('Não foi possível excluir o story.');}finally{if(token===serial)ownerBusy=false;}};
+  window.ivStoriesSyncProfile=()=>{if(uidKey!==key())loadSeen();renderStrip();};
+  onAuthStateChanged(auth,()=>{if(dialog)closeDialog();loadSeen();renderStrip();startFeed(true);});
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden){if(Date.now()-cutoff>300000+DAY)startFeed(true);renderStrip();}});
+  setInterval(()=>{if(document.hidden)return;if(Date.now()-cutoff>DAY+300000)startFeed(true);if(records.some(r=>!active(r))){records=records.filter(active);renderStrip();}},30000);
+  loadSeen();startFeed();
+})();

@@ -52,7 +52,6 @@ function closeMobilePanels(restoreFocus = false) {
   if (restoreFocus && menuOpen) document.querySelector(".menu-toggle")?.focus({ preventScroll: true });
 }
 function resolvePageId(id) {
-  if (id === "projetos" || id.startsWith("projetos/") || id.startsWith("projeto/")) return "projetos";
   if (id === "buscar" || id.startsWith("post-") || id.startsWith("hashtag/")) return "comunidade";
   if (id.startsWith("perfil/")) return "perfil-publico";
   return ({ noticias: "home", links: "praticas" })[id] || id;
@@ -76,14 +75,14 @@ function showPage(pageId, updateHash = true, scroll = true) {
   document.querySelectorAll(".page").forEach(page => page.classList.toggle("active", page === target));
   document.body.dataset.activePage = pageId;
   document.querySelectorAll("#site-nav a").forEach(a => {
-    const active = a.dataset.page === (pageId === "perfil-publico" ? "comunidade" : pageId === "projetos" ? "praticas" : pageId);
+    const active = a.dataset.page === (pageId === "perfil-publico" ? "comunidade" : pageId);
     a.classList.toggle("active-tab", active);
     if (active) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");
     if (active) document.getElementById("mobile-page-label").textContent = a.textContent;
   });
   document.querySelectorAll("#mobile-bottom-nav a[data-page]").forEach(link => {
-    const active = link.dataset.page === (pageId === "perfil-publico" ? "comunidade" : pageId === "projetos" ? "praticas" : pageId);
+    const active = link.dataset.page === (pageId === "perfil-publico" ? "comunidade" : pageId);
     link.classList.toggle("active-tab", active);
     if (active) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
