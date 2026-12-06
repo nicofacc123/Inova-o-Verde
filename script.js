@@ -194,8 +194,8 @@ for (const id of ["site-nav", "mobile-bottom-nav"]) {
 document.getElementById("mobile-create-post")?.addEventListener("click", () => {
   if (!document.getElementById("criar-publicacao").hidden) return;
   showPage("comunidade");
-  // Reutiliza a autenticação e o editor da comunidade.
-  window.abrirCriacaoPublicacao?.();
+  // Abre a escolha de conteúdo antes do editor.
+  window.ivOpenCreateMenu?.();
 });
 document.addEventListener("keydown", event => {
   if (event.key === "Escape") closeMobilePanels(true);
