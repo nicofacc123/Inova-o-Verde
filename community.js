@@ -68,8 +68,12 @@ let ivAdminAuthorizedUid = '';
 async function ivConfirmAdmin(usuario, propagarErro = false) {
   const uid = usuario?.uid || '';
   if (!uid || !ADMIN_EMAILS.has(String(usuario.email || '').toLowerCase())) return false;
+  let timer;
   try {
-    const role = await getDocFromServer(doc(db, 'adminRoles', uid));
+    const prazo = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(Object.assign(new Error(), {code: 'unavailable'})), 10000);
+    });
+    const role = await Promise.race([getDocFromServer(doc(db, 'adminRoles', uid)), prazo]);
     if (auth.currentUser?.uid !== uid) return false;
     ivAdminAuthorizedUid = role.exists() && role.data().enabled === true ? uid : '';
     return ivAdminAuthorizedUid === uid;
@@ -77,6 +81,8 @@ async function ivConfirmAdmin(usuario, propagarErro = false) {
     if (auth.currentUser?.uid === uid) ivAdminAuthorizedUid = '';
     if (propagarErro) throw erro;
     return false;
+  } finally {
+    clearTimeout(timer);
   }
 }
 function obterAdminAtual(usuario = auth.currentUser) {
@@ -1377,11 +1383,14 @@ document.getElementById("btn-sair").addEventListener("click", async () => {
   mostrarMensagem("Você saiu da sua conta.");
 });
 onAuthStateChanged(auth, async usuario => {
-  authResolvido=false;ivRequestsStart(null);ivPrivacyRefresh();
+  authResolvido=false;
   ivAdminAuthorizedUid='';
   document.getElementById('admin-tools').hidden=true;
   await ivConfirmAdmin(usuario);
   if ((auth.currentUser?.uid || null) !== (usuario?.uid || null)) return;
+  atualizarPainelAdmin(usuario);
+  ivRequestsStart(null);
+  ivPrivacyRefresh();
   if(!usuarioEhAdmin(usuario)||ivAdminSession!==(usuario?.uid||'')){ivAdminSession=usuario?.uid||'';ivAdminPosts=[];adminDadosCache.publicacoes=[];adminDadosCache.denuncias=[];adminDadosCache.usuarios=[];adminDenunciasCarregadas=false;}
   if(ivNotify.uid !== (usuario?.uid||'')) {
     ivNotifyStart(null); notificacoesAtuais=[]; followNotifications=[]; renderizarNotificacoes();
@@ -5022,8 +5031,20 @@ function abrirAdminModal() {
   const actor=auth.currentUser, epoch=++ivAdminEntryEpoch;
   ivAdminEntryChecking=Boolean(actor && ADMIN_EMAILS.has(String(actor.email||'').toLowerCase()));
   atualizarPainelAdmin(actor);
-  if(ivAdminEntryChecking){
-    ivConfirmAdmin(actor).then(ok=>{if(epoch!==ivAdminEntryEpoch||!adminModalAberto)return;ivAdminEntryChecking=false;atualizarPainelAdmin(auth.currentUser);if(!ok)adminLoginMsg.textContent='Não foi possível confirmar a autorização administrativa.';});
+  if (ivAdminEntryChecking) {
+    ivConfirmAdmin(actor, true).then(ok => {
+      if (epoch === ivAdminEntryEpoch && auth.currentUser?.uid === actor.uid && !ok) {
+        adminLoginMsg.textContent = 'A conta está sem permissão ativa para este painel.';
+      }
+    }).catch(() => {
+      if (epoch === ivAdminEntryEpoch && auth.currentUser?.uid === actor.uid) {
+        adminLoginMsg.textContent = 'Falha ao consultar a permissão. Confira sua conexão e tente entrar novamente.';
+      }
+    }).finally(() => {
+      if (epoch !== ivAdminEntryEpoch || !adminModalAberto) return;
+      ivAdminEntryChecking = false;
+      atualizarPainelAdmin(auth.currentUser);
+    });
   }
   window.setTimeout(()=>{if(adminModalAberto&&!ivAdminEntryChecking){if(usuarioEhAdmin())adminModal.querySelector('.admin-menu-item.ativo')?.focus({preventScroll:true});else document.getElementById('admin-id')?.focus();}},30);
 }
@@ -5066,16 +5087,16 @@ document.addEventListener("keydown", event => {
 function atualizarPainelAdmin(usuario) {
   if (!adminLoginArea || !adminTools) return;
   const admin = obterAdminAtual(usuario);
-  const checking = adminModalAberto && (ivAdminEntryChecking || (!authResolvido && !ivAdminLoginBusy));
+  const checking = adminModalAberto && (ivAdminEntryChecking);
   document.getElementById('admin-entry-loading').hidden=!checking;
   const estaLogadoComoAdmin = Boolean(admin) && !checking;
   adminLoginArea.hidden = estaLogadoComoAdmin || checking;
+  adminTools.hidden = !estaLogadoComoAdmin;
   if(!estaLogadoComoAdmin){
     ++ivAdminRequestEpoch;ivAdminAnalyticsReset();ivUsersResetState();ivReviewReset();
     for(const id of ['admin-exclusoes-list','admin-publicacoes-list','admin-denuncias-list','admin-usuarios-list','admin-usuarios-ativos','admin-denuncias-resumo']) document.getElementById(id).replaceChildren();
     for(const id of ['admin-metrica-usuarios','admin-metrica-publicacoes','admin-metrica-comentarios','admin-metrica-curtidas','admin-metrica-denuncias'])document.getElementById(id).textContent='—';
   }
-  adminTools.hidden = !estaLogadoComoAdmin;
   const sessionNote=document.getElementById('admin-current-session');sessionNote.hidden=!usuario || Boolean(admin);sessionNote.textContent=sessionNote.hidden?'':'Você está em uma conta comum. Entrar aqui substituirá a sessão atual.';
   if (estaLogadoComoAdmin) {
     adminNome.replaceChildren();
