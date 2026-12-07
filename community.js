@@ -65,7 +65,7 @@ const ADMIN_EMAILS = new Set(
   Object.values(ADMIN_LOGIN_MAP).map(admin => admin.email.toLowerCase())
 );
 let ivAdminAuthorizedUid = '';
-async function ivConfirmAdmin(usuario) {
+async function ivConfirmAdmin(usuario, propagarErro = false) {
   const uid = usuario?.uid || '';
   if (!uid || !ADMIN_EMAILS.has(String(usuario.email || '').toLowerCase())) return false;
   try {
@@ -73,7 +73,11 @@ async function ivConfirmAdmin(usuario) {
     if (auth.currentUser?.uid !== uid) return false;
     ivAdminAuthorizedUid = role.exists() && role.data().enabled === true ? uid : '';
     return ivAdminAuthorizedUid === uid;
-  } catch (_) { if (auth.currentUser?.uid === uid) ivAdminAuthorizedUid = ''; return false; }
+  } catch (erro) {
+    if (auth.currentUser?.uid === uid) ivAdminAuthorizedUid = '';
+    if (propagarErro) throw erro;
+    return false;
+  }
 }
 function obterAdminAtual(usuario = auth.currentUser) {
   if (!usuario?.email || usuario.uid !== ivAdminAuthorizedUid) return null;
@@ -5097,9 +5101,31 @@ adminLoginForm?.addEventListener('submit',async event=>{
   adminLoginMsg.textContent='Verificando acesso…';adminLoginMsg.className='admin-msg';
   try{
     const credencial=await signInWithEmailAndPassword(auth,email,senha);
-    if(!await ivConfirmAdmin(credencial.user)){await signOut(auth);throw new Error('Sem autorização.');}
+    try {
+      if (!await ivConfirmAdmin(credencial.user, true)) {
+        throw Object.assign(new Error(), {code: 'admin/sem-permissao'});
+      }
+    } catch (erro) {
+      if (auth.currentUser?.uid === credencial.user.uid) await signOut(auth);
+      throw erro;
+    }
     event.target.reset();adminLoginMsg.textContent='';atualizarPainelAdmin(credencial.user);
-  }catch(error){adminLoginMsg.textContent='Não foi possível entrar. Confira suas credenciais e a autorização da conta.';adminLoginMsg.className='admin-msg erro';}
+  } catch (erro) {
+    const mensagens = {
+      'auth/invalid-credential': 'Confira o e-mail ou ID administrativo e a senha.',
+      'auth/invalid-login-credentials': 'Confira o e-mail ou ID administrativo e a senha.',
+      'auth/wrong-password': 'Confira o e-mail ou ID administrativo e a senha.',
+      'auth/user-not-found': 'Confira o e-mail ou ID administrativo e a senha.',
+      'auth/user-disabled': 'Esta conta está desativada. Fale com o responsável pelo projeto.',
+      'auth/too-many-requests': 'Muitas tentativas. Aguarde um pouco antes de tentar novamente.',
+      'auth/network-request-failed': 'Falha de conexão. Confira sua internet e tente novamente.',
+      'unavailable': 'Não foi possível consultar a permissão agora. Tente novamente em instantes.',
+      'permission-denied': 'O Firestore bloqueou a consulta da permissão. Confira as regras do projeto.',
+      'admin/sem-permissao': 'Login aceito, mas a conta está sem permissão ativa para o painel.'
+    };
+    adminLoginMsg.textContent = mensagens[erro.code] || 'Falha ao verificar o acesso. Tente novamente em instantes.';
+    adminLoginMsg.className = 'admin-msg erro';
+  }
   finally{ivAdminLoginBusy=false;submit.disabled=false;field.value='';field.type='password';const toggle=document.getElementById('admin-password-toggle');toggle.textContent='Mostrar';toggle.setAttribute('aria-pressed','false');atualizarPainelAdmin(auth.currentUser);}
 });
 adminSair?.addEventListener("click", async () => {
