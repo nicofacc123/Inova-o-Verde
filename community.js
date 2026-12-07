@@ -1069,7 +1069,7 @@ function fecharJanelaAuth(forcar = false) {
   document.body.classList.remove("auth-dialog-aberto");
 }
 function talvezAbrirJanelaAuth() {
-  if (!authResolvido || auth.currentUser || authEmEnvio || authAutoExibido) return;
+  if (location.hash === "#admin" || !authResolvido || auth.currentUser || authEmEnvio || authAutoExibido) return;
   if (document.body.dataset.activePage === "comunidade" && location.hash !== "#buscar" && !location.hash.startsWith("#post-")) abrirJanelaAuth();
 }
 function definirEnvioAuth(ativo) {
@@ -1375,6 +1375,7 @@ document.getElementById("btn-sair").addEventListener("click", async () => {
 onAuthStateChanged(auth, async usuario => {
   authResolvido=false;ivRequestsStart(null);ivPrivacyRefresh();
   ivAdminAuthorizedUid='';
+  document.getElementById('admin-tools').hidden=true;
   await ivConfirmAdmin(usuario);
   if ((auth.currentUser?.uid || null) !== (usuario?.uid || null)) return;
   if(!usuarioEhAdmin(usuario)||ivAdminSession!==(usuario?.uid||'')){ivAdminSession=usuario?.uid||'';ivAdminPosts=[];adminDadosCache.publicacoes=[];adminDadosCache.denuncias=[];adminDadosCache.usuarios=[];adminDenunciasCarregadas=false;}
@@ -1479,8 +1480,43 @@ onSnapshot(collection(db, "adminRoles"), {includeMetadataChanges:true}, snapshot
   });
 }, erro => {
   adminUidsPublicos.clear();
+  if(ivAdminAuthorizedUid){ivAdminAuthorizedUid='';atualizarPainelAdmin(auth.currentUser);atualizarInterfaceUsuario(auth.currentUser);}
   console.error("Erro ao carregar administradores verificados:", erro);
 });
+// Restrições da conta: dados privados, sincronizados com o servidor.
+let ivModState={uid:'',ready:false,data:null},ivModStop=null,ivModTimer=null;
+function ivModLabel(data,now=Date.now()){
+ if(!data||data.status==='active')return 'Sem restrições';
+ if(data.status==='warning')return 'Advertência';
+ if(data.status==='banned')return 'Banimento de interações';
+ if(data.status==='suspended')return (data.until?.toMillis?.()||0)>now?'Suspensão temporária':'Suspensão encerrada';
+ return 'Estado indisponível';
+}
+function ivModRestricted(data,now=Date.now()){return data?.status==='banned'||(data?.status==='suspended'&&(data.until?.toMillis?.()||0)>now);}
+function ivModRender(){
+ const data=ivModState.uid===auth.currentUser?.uid&&ivModState.ready?ivModState.data:null;
+ const restricted=ivModRestricted(data), warning=data?.status==='warning';
+ const title=ivModLabel(data);const until=data?.status==='suspended'&&restricted?` Até ${data.until.toDate().toLocaleString('pt-BR')}.`:'';
+ for(const node of document.querySelectorAll('[data-iv-moderation-notice]')){
+  node.hidden=!(restricted||warning);node.querySelector('strong').textContent=restricted||warning?title:'';
+  node.querySelector('p').textContent=restricted||warning?`${data.reason || ''}.${until}${restricted?' Você ainda pode acessar seus dados e configurações.':''}`:'';
+ }
+}
+function ivModStart(user){
+ ivModStop?.();clearInterval(ivModTimer);ivModState={uid:user?.uid||'',ready:false,data:null};ivModRender();
+ if(!user)return;const uid=user.uid;
+ ivModStop=onSnapshot(doc(db,'accountModeration',uid),{includeMetadataChanges:true},snap=>{
+  if(ivModState.uid!==uid||auth.currentUser?.uid!==uid||snap.metadata.fromCache)return;
+  ivModState.ready=true;ivModState.data=snap.exists()?snap.data():null;ivModRender();
+ },()=>{if(ivModState.uid===uid){ivModState.ready=false;ivModState.data=null;ivModRender();}});
+ ivModTimer=setInterval(ivModRender,30000);
+}
+function ivModCanInteract(){
+ if(!auth.currentUser)return true;
+ if(ivModState.uid!==auth.currentUser.uid||!ivModState.ready){mostrarMensagem('Não foi possível confirmar a situação da conta. Confira a conexão e tente novamente.','erro');return false;}
+ if(ivModRestricted(ivModState.data)){mostrarMensagem('Sua conta está com interações restritas. Consulte o aviso nas configurações.','erro',8000);return false;}
+ return true;
+}
 function usuarioPodeInteragir() {
   if (ivAccountDeletion.isBusy()) return false;
   const usuario = auth.currentUser;
@@ -1489,6 +1525,7 @@ function usuarioPodeInteragir() {
     abrirJanelaAuth("login", "Faça login para participar da comunidade.");
     return false;
   }
+  if (!ivModCanInteract()) return false;
   if (!perfilAtual?.usernameKey) {
     fecharComentariosAtivos();
     window.showPage?.("perfil");
@@ -3955,7 +3992,6 @@ function formatarData(timestamp) {
 // --- Painel administrativo e notícias ---
 const noticiasFeed = document.getElementById("noticias-feed");
 const adminModal = document.getElementById("admin-modal");
-const adminTrigger = document.getElementById("admin-secret-trigger");
 const adminFechar = document.getElementById("admin-fechar");
 const adminLoginArea = document.getElementById("admin-login-area");
 const adminTools = document.getElementById("admin-tools");
@@ -4004,8 +4040,6 @@ noticiaImagemInput?.addEventListener("change", atualizarRotuloFotoNoticia);
 noticiaImagemRemover?.addEventListener("click", atualizarRotuloFotoNoticia);
 adminNoticiaForm?.addEventListener("reset", () => queueMicrotask(atualizarRotuloFotoNoticia));
 let noticiasSalvas = [];
-let adminContagemCliques = 0;
-let adminResetCliquesTimer = null;
 let adminModalAberto = false;
 let adminTabAtual = "dashboard";
 let adminCarregandoDados = false;
@@ -4033,7 +4067,9 @@ function adminResumoTexto(texto, limite = 180) {
   return `${limpo.slice(0, limite - 1)}…`;
 }
 function adminAtivarTab(tab) {
-  adminTabAtual = tab || "dashboard";
+  adminTabAtual = adminMenuItens.some(b=>b.dataset.adminTab===tab) ? tab : "dashboard";
+  if(adminToolsMsg)adminToolsMsg.textContent="";
+  document.getElementById("admin-section-select").value=adminTabAtual;
   adminMenuItens.forEach(botao => {
     const ativo = botao.dataset.adminTab === adminTabAtual;
     botao.classList.toggle("ativo", ativo);
@@ -4090,19 +4126,83 @@ function adminPerfilLabel(uid) {
   const username = perfil?.username ? `@${perfil.username}` : "";
   return { nome, username };
 }
+// Estatísticas administrativas: apenas registros existentes, sem consultas por interação.
+let ivAdminAnalytics = null, ivAdminAnalyticsPeriod = 30;
+const ivStatEl = id => document.getElementById(id);
+const ivStatNumber = new Intl.NumberFormat('pt-BR');
+function ivStatDate(value) { const ms = value?.toMillis?.(); return Number.isFinite(ms) ? ms : null; }
+function ivStatDay(base, offset) { const d = new Date(base); d.setDate(d.getDate()+offset); return d.getTime(); }
+function ivStatCompute(users, posts, days, now = new Date()) {
+  const end = new Date(now); end.setHours(0,0,0,0); end.setDate(end.getDate()+1);
+  const start = ivStatDay(end,-days), previous = ivStatDay(end,-days*2), cutoff = Math.min(end.getTime(),now.getTime());
+  const step = days === 7 ? 1 : days === 30 ? 5 : 15;
+  const bins = Array.from({length:Math.ceil(days/step)},(_,i)=>({start:ivStatDay(start,i*step),end:ivStatDay(start,Math.min(days,(i+1)*step)),users:0,posts:0}));
+  const result = {bins, users:0, posts:0, previousUsers:0, previousPosts:0, unknownUsers:0, unknownPosts:0, authors:new Set(),start,end:cutoff,days};
+  for (const [rows,key,prevKey,unknownKey] of [[users,'users','previousUsers','unknownUsers'],[posts,'posts','previousPosts','unknownPosts']]) {
+    for (const row of rows) {
+      const ms=ivStatDate(row.criadoEm);
+      if(ms===null){result[unknownKey]++;continue;}
+      if(ms>=previous && ms<start){result[prevKey]++;continue;}
+      if(ms<start || ms>cutoff)continue;
+      result[key]++;
+      const bin=bins.find(b=>ms>=b.start&&ms<b.end);if(bin)bin[key]++;
+      if(key==='posts'&&typeof row.uid==='string'&&row.uid)result.authors.add(row.uid);
+    }
+  }
+  return result;
+}
+function ivStatChange(current, previous) {
+  if(!previous) return current ? `+${ivStatNumber.format(current)} · anterior: 0` : 'Sem variação · anterior: 0';
+  const pct=(current-previous)/previous*100;
+  return `${pct>0?'+':''}${new Intl.NumberFormat('pt-BR',{maximumFractionDigits:1}).format(pct)}% · anterior: ${ivStatNumber.format(previous)}`;
+}
+function ivAdminAnalyticsReset(message='Aguardando dados.') {
+  ivAdminAnalytics=null;ivStatEl('iv-stat-content').hidden=true;ivStatEl('iv-stat-state').textContent=message;
+  ivStatEl('iv-stat-chart').replaceChildren();ivStatEl('iv-stat-table').replaceChildren();
+  for(const id of ['iv-stat-new-users','iv-stat-new-posts','iv-stat-authors','iv-stat-average','iv-stat-users-change','iv-stat-posts-change','iv-stat-chart-note','iv-admin-comments-scope','iv-admin-likes-scope'])ivStatEl(id).textContent='';
+}
+function ivAdminAnalyticsRender() {
+  if(!ivAdminAnalytics || !adminModalAberto || !usuarioEhAdmin() || ivAdminAnalytics.uid!==auth.currentUser?.uid)return;
+  const r=ivStatCompute(ivAdminAnalytics.users,ivAdminAnalytics.posts,ivAdminAnalyticsPeriod,ivAdminAnalytics.at);
+  const dateFmt=new Intl.DateTimeFormat('pt-BR',{day:'2-digit',month:'2-digit'});
+  ivStatEl('iv-stat-state').textContent=`${dateFmt.format(r.start)} a ${dateFmt.format(r.end)} · atualizado às ${ivAdminAnalytics.at.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})} (horário local)`;
+  ivStatEl('iv-stat-content').hidden=false;
+  const values={'iv-stat-new-users':ivStatNumber.format(r.users),'iv-stat-new-posts':ivStatNumber.format(r.posts),'iv-stat-authors':ivStatNumber.format(r.authors.size),'iv-stat-average':new Intl.NumberFormat('pt-BR',{maximumFractionDigits:1}).format(r.posts/r.days),'iv-stat-users-change':ivStatChange(r.users,r.previousUsers),'iv-stat-posts-change':ivStatChange(r.posts,r.previousPosts)};
+  for(const [id,val] of Object.entries(values))ivStatEl(id).textContent=val;
+  const chart=ivStatEl('iv-stat-chart'), table=ivStatEl('iv-stat-table');chart.replaceChildren();table.replaceChildren();
+  const peak=Math.max(1,...r.bins.flatMap(b=>[b.users,b.posts]));
+  chart.style.setProperty('--iv-stat-columns',r.bins.length);
+  for(const b of r.bins){
+    const label=ivAdminAnalyticsPeriod===7?dateFmt.format(b.start):`${dateFmt.format(b.start)}–${dateFmt.format(ivStatDay(b.end,-1))}`;
+    const group=document.createElement('div');group.className='iv-stat-group';
+    const bars=document.createElement('div');bars.className='iv-stat-bars';
+    for(const key of ['users','posts']){const slot=document.createElement('div');slot.className='iv-stat-slot';const bar=document.createElement('div');bar.className=`iv-stat-bar iv-stat-${key}`;bar.style.height=`${b[key]/peak*100}%`;const value=document.createElement('span');value.className='iv-stat-value';value.textContent=ivStatNumber.format(b[key]);slot.append(value,bar);bars.append(slot);}
+    const tick=document.createElement('span');tick.className='iv-stat-tick';tick.textContent=label;group.append(bars,tick);chart.append(group);
+    const tr=document.createElement('tr');for(const v of [label,b.users,b.posts]){const td=document.createElement('td');td.textContent=String(v);tr.append(td);}table.append(tr);
+  }
+  chart.setAttribute('aria-label',`Gráfico: ${r.users} novos perfis, ${r.posts} novas publicações em ${r.days} dias. Valores detalhados disponíveis na tabela.`);
+  ivStatEl('iv-stat-chart-note').textContent=(r.users+r.posts===0?'Nenhum cadastro ou publicação no período. ':'')+`Escala: 0 a ${peak} por intervalo.`+(r.unknownUsers+r.unknownPosts?` ${r.unknownUsers} perfil(is) e ${r.unknownPosts} publicação(ões) sem data válida não entram no gráfico.`:'');
+}
+document.querySelectorAll('[data-iv-stat-period]').forEach(b=>b.addEventListener('click',()=>{ivAdminAnalyticsPeriod=Number(b.dataset.ivStatPeriod);document.querySelectorAll('[data-iv-stat-period]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));ivAdminAnalyticsRender();}));
 function renderizarAdminDashboard() {
+  if(!adminModalAberto || !usuarioEhAdmin())return;
   const resumo = adminDadosCache.resumo;
+  if(!adminDenunciasCarregadas)resumo.denuncias=null;
   if (adminMetricaUsuarios) {
-    adminMetricaUsuarios.textContent = String(resumo.usuarios || 0);
+    adminMetricaUsuarios.textContent = ivAdminAnalytics ? ivStatNumber.format(ivAdminAnalytics.users.length) : "—";
   }
   if (adminMetricaPublicacoes) {
-    adminMetricaPublicacoes.textContent = String(resumo.publicacoes || 0);
+    adminMetricaPublicacoes.textContent = ivAdminAnalytics ? ivStatNumber.format(ivAdminAnalytics.posts.length) : "—";
   }
   if (adminMetricaComentarios) {
-    adminMetricaComentarios.textContent = String(resumo.comentarios || 0);
+    const rows=ivAdminPosts.map(p=>estatisticasPosts.get(p.id)).filter(s=>s?.publicCommentsReady);
+    adminMetricaComentarios.textContent=rows.length?ivStatNumber.format(rows.reduce((sum,s)=>sum+Number(s.comentarios||0),0)):'—';
+    ivStatEl('iv-admin-comments-scope').textContent=`${rows.length} de ${ivAdminPosts.length} posts com dados carregados`;
   }
   if (adminMetricaCurtidas) {
-    adminMetricaCurtidas.textContent = String(resumo.curtidas || 0);
+    const rows=ivAdminPosts.map(p=>estatisticasPosts.get(p.id)).filter(s=>s?.publicLikesReady);
+    adminMetricaCurtidas.textContent=rows.length?ivStatNumber.format(rows.reduce((sum,s)=>sum+Number(s.likes||0),0)):'—';
+    ivStatEl('iv-admin-likes-scope').textContent=`${rows.length} de ${ivAdminPosts.length} posts com dados carregados`;
   }
   if (adminMetricaDenuncias) {
     adminMetricaDenuncias.textContent =
@@ -4120,8 +4220,9 @@ function renderizarAdminDashboard() {
     );
   }
   if (adminDashboardStatus) {
-    adminDashboardStatus.textContent = "Dados disponíveis no feed";
+    adminDashboardStatus.textContent = ivAdminAnalytics ? "Dados atualizados" : "Estatísticas indisponíveis";
   }
+  ivAdminAnalyticsRender();
   if (adminUsuariosAtivos) {
     adminUsuariosAtivos.replaceChildren();
     const ativos = [...adminDadosCache.usuarios]
@@ -4195,7 +4296,9 @@ function renderizarAdminPublicacoes() {
   const termo = (adminPublicacoesBusca?.value || "")
     .trim()
     .toLowerCase();
+  const authorBox=ivUsersEl('iv-admin-author-filter');authorBox.hidden=!ivAdminAuthorFilter;authorBox.querySelector('span').textContent=ivAdminAuthorFilter?'Autor: '+ivAdminAuthorFilter.nome:'';
   const itens = adminDadosCache.publicacoes.filter(post => {
+    if(ivAdminAuthorFilter && post.uid!==ivAdminAuthorFilter.uid)return false;
     if (!termo) return true;
     const perfil = adminPerfilLabel(post.uid);
     const campo = [
@@ -4271,88 +4374,75 @@ function renderizarAdminPublicacoes() {
     adminPublicacoesList.appendChild(item);
   });
 }
-function renderizarAdminUsuarios() {
-  if (!adminUsuariosList) return;
-  const termo = (adminUsuariosBusca?.value || "")
-    .trim()
-    .toLowerCase()
-    .replace(/^@/, "");
-  const usuarios = adminDadosCache.usuarios
-    .filter(usuario => {
-      if (!termo) return true;
-      return `${usuario.nome} ${usuario.username}`
-        .toLowerCase()
-        .includes(termo);
-    })
-    .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
-  adminUsuariosList.replaceChildren();
-  if (!usuarios.length) {
-    const vazio = document.createElement("p");
-    vazio.textContent = "Nenhum usuário encontrado.";
-    adminUsuariosList.appendChild(vazio);
-    return;
-  }
-  usuarios.forEach(usuario => {
-    const item = document.createElement("article");
-    item.className = "admin-item";
-    const topo = document.createElement("div");
-    topo.className = "admin-item-topo";
-    const identidade = document.createElement("div");
-    identidade.className = "admin-item-identidade";
-    const nome = document.createElement("strong");
-    nome.textContent = usuario.nome;
-    const meta = document.createElement("small");
-    meta.textContent = usuario.username
-      ? `@${usuario.username}`
-      : "Sem nome de usuário";
-    identidade.append(nome, meta);
-    const acoes = document.createElement("div");
-    acoes.className = "admin-item-acoes";
-    const verPosts = adminBotao("Ver publicações");
-    verPosts.addEventListener("click", () => {
-      if (adminPublicacoesBusca) {
-        adminPublicacoesBusca.value = usuario.username
-          ? `@${usuario.username}`
-          : usuario.nome;
-      }
-      renderizarAdminPublicacoes();
-      adminAtivarTab("publicacoes");
-    });
-    const notificar = adminBotao("Notificar");
-    notificar.addEventListener("click", () => {
-      adminAtivarTab("notificacoes");
-      if (adminNotificacaoDestinatario) {
-        adminNotificacaoDestinatario.value = usuario.uid;
-      }
-      adminNotificacaoTitulo?.focus();
-    });
-    acoes.append(verPosts, notificar);
-    topo.append(identidade, acoes);
-    const chips = document.createElement("div");
-    chips.className = "admin-item-meta";
-    chips.append(
-      adminCriarChip(
-        usuario.posts === 1
-          ? "1 publicação"
-          : `${usuario.posts} publicações`
-      ),
-      adminCriarChip("Perfil cadastrado")
-    );
-    item.append(topo, chips);
-    adminUsuariosList.appendChild(item);
-  });
+// Diretório administrativo: filtros locais, sem consultas por tecla.
+let ivUsersPage=0, ivUsersExpanded='', ivUsersReady=false, ivUsersActor='', ivAdminAuthorFilter=null, ivAdminNotifyTarget='';
+const ivUsersEl=id=>document.getElementById(id);
+const ivUsersNormalize=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
+function ivUsersResetState(){ivUsersPage=0;ivUsersExpanded='';ivUsersReady=false;ivUsersActor='';ivAdminAuthorFilter=null;ivAdminNotifyTarget='';adminNotificacaoDestinatario.replaceChildren();adminNotificacaoEnviar.disabled=true;adminUsuariosBusca.value='';ivUsersEl('iv-users-privacy').value='all';ivUsersEl('iv-users-sort').value='new';ivUsersEl('iv-users-status').textContent='Carregando perfis…';ivUsersEl('iv-users-page').textContent='';ivUsersEl('iv-users-prev').disabled=true;ivUsersEl('iv-users-next').disabled=true;ivUsersEl('iv-admin-author-filter').hidden=true;}
+function ivUsersFilter(rows, term, privacy, sort){
+ const q=ivUsersNormalize(term).replace(/^@/,'');
+ const result=rows.filter(u=>(!q||ivUsersNormalize(`${u.nome} ${u.username} ${u.uid}`).includes(q))&&(privacy==='all'||(privacy==='private')===u.privateAccount));
+ const date=u=>ivStatDate(u.criadoEm)??-Infinity;
+ const name=(a,b)=>a.nome.localeCompare(b.nome,'pt-BR')||a.uid.localeCompare(b.uid);
+ return result.sort((a,b)=>sort==='name'?name(a,b):sort==='posts'?(b.posts-a.posts||name(a,b)):sort==='old'?((date(a)===-Infinity?Infinity:date(a))-(date(b)===-Infinity?Infinity:date(b))||name(a,b)):(date(b)-date(a)||name(a,b)));
 }
-function removerDenunciaAdminDoCache(denuncia) {
-  adminDadosCache.denuncias = adminDadosCache.denuncias.filter(
-    item => item.reportRef?.path !== denuncia.reportRef?.path
-  );
-  adminDadosCache.resumo.denuncias = adminDadosCache.denuncias.length;
-  prepararAdminDadosLeves();
-  renderizarAdminDenuncias();
-  renderizarAdminDashboard();
-  if (adminTabAtual === "publicacoes") {
-    renderizarAdminPublicacoes();
+function ivAdminModerationPanel(user){
+ const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;};
+ const panel=el('div','iv-mod-panel'),head=el('strong','','Moderação da conta'),state=el('p','iv-mod-current','Consultando situação…');state.setAttribute('role','status');panel.append(head,state);
+ const actor=auth.currentUser?.uid,uid=user.uid,ref=doc(db,'accountModeration',uid);
+ const valid=()=>panel.isConnected&&adminModalAberto&&usuarioEhAdmin()&&auth.currentUser?.uid===actor&&ivUsersExpanded===uid;
+ if(uid===actor||uidEhAdminPublico(uid)){state.textContent='Conta administrativa protegida.';return panel;}
+ const form=el('form','iv-mod-form');form.hidden=true;
+ const label=el('label','','Ação'),action=el('select');action.required=true;
+ for(const [value,text] of [['','Selecione uma ação'],['warning','Advertir'],['suspended','Suspender temporariamente'],['banned','Banir interações'],['active','Revogar restrição / limpar advertência']]){const o=el('option','',text);o.value=value;action.append(o);}label.append(action);
+ const duration=el('label','','Duração'),days=el('select');for(const d of [1,3,7,14,30]){const o=el('option','',`${d} ${d===1?'dia':'dias'}`);o.value=String(d);days.append(o);}duration.append(days);duration.hidden=true;
+ const reasonLabel=el('label','','Motivo (visível ao usuário)'),reason=el('textarea');reason.required=true;reason.minLength=5;reason.maxLength=400;reason.rows=3;reason.placeholder='Explique a decisão de moderação';reasonLabel.append(reason);
+ const submit=el('button','iv-mod-submit','Aplicar ação');submit.type='submit';submit.disabled=true;const note=el('small','','Suspensões e banimentos restringem novas interações; não excluem a conta nem impedem o acesso às configurações.');form.append(label,duration,reasonLabel,note,submit);panel.append(form);
+ let ready=false,busy=false;
+ const sync=()=>{duration.hidden=action.value!=='suspended';submit.disabled=!ready||busy||!action.value||reason.value.trim().length<5;};
+ action.addEventListener('change',sync);reason.addEventListener('input',sync);
+ function render(data){state.textContent=ivModLabel(data)+(data?.status==='suspended'&&data.until?.toDate?` · Até ${data.until.toDate().toLocaleString('pt-BR')}`:'')+(data?.reason?` · Motivo: ${data.reason}`:'');}
+ async function load(){try{const snap=await getDocFromServer(ref);if(!valid())return;render(snap.exists()?snap.data():null);ready=true;form.hidden=false;sync();}catch{if(valid())state.textContent='Não foi possível consultar a situação. Atualize os dados do painel.';}}
+ form.addEventListener('submit',async e=>{
+  e.preventDefault();if(!valid()||!ready||busy||!form.reportValidity()||!action.value||reason.value.trim().length<5)return;
+  const status=action.value,why=reason.value.trim(),count=Number(days.value);if(!['warning','suspended','banned','active'].includes(status)||why.length>400||![1,3,7,14,30].includes(count))return;
+  if(!confirm(`Aplicar esta ação de moderação a ${user.nome}?`))return;
+  busy=true;sync();state.textContent='Salvando ação…';
+  try{const data={status,reason:why,until:status==='suspended'?Timestamp.fromMillis(Date.now()+count*86400000):null,updatedAt:serverTimestamp(),updatedBy:actor};await setDoc(ref,data);if(!valid())return;render(data);form.reset();}
+  catch{if(valid())state.textContent='Não foi possível aplicar a ação. Confira as permissões e atualize o painel.';}
+  finally{if(valid()){busy=false;sync();}}
+ });
+ queueMicrotask(load);return panel;
+}
+function renderizarAdminUsuarios() {
+ if(!adminUsuariosList || !adminModalAberto || !usuarioEhAdmin())return;
+ if(!ivUsersReady || ivUsersActor!==auth.currentUser?.uid)return;
+ const usuarios=ivUsersFilter(adminDadosCache.usuarios,adminUsuariosBusca.value,ivUsersEl('iv-users-privacy').value,ivUsersEl('iv-users-sort').value);
+ const size=20,pages=Math.max(1,Math.ceil(usuarios.length/size));ivUsersPage=Math.max(0,Math.min(ivUsersPage,pages-1));
+ ivUsersEl('iv-users-status').textContent=`${usuarios.length} de ${adminDadosCache.usuarios.length} perfis cadastrados`;
+ ivUsersEl('iv-users-page').textContent=`Página ${ivUsersPage+1} de ${pages}`;
+ ivUsersEl('iv-users-prev').disabled=ivUsersPage===0;ivUsersEl('iv-users-next').disabled=ivUsersPage>=pages-1;
+ adminUsuariosList.replaceChildren();
+ if(!usuarios.length){const empty=document.createElement('p');empty.textContent='Nenhum perfil encontrado com esses filtros.';adminUsuariosList.append(empty);return;}
+ for(const usuario of usuarios.slice(ivUsersPage*size,(ivUsersPage+1)*size)){
+  const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e;};
+  const item=el('article','admin-item iv-users-item'),topo=el('div','iv-users-top'),avatar=el('span','iv-users-avatar',(usuario.nome[0]||'U').toUpperCase());
+  if(/^data:image\/(jpeg|png|webp);base64,/i.test(usuario.foto)){const img=el('img');img.src=usuario.foto;img.alt='';img.loading='lazy';img.decoding='async';img.onerror=()=>img.remove();avatar.append(img);}
+  const identidade=el('div','admin-item-identidade');identidade.append(el('strong','',usuario.nome),el('small','',usuario.username?'@'+usuario.username:'Sem nome de usuário'));
+  const toggle=adminBotao(ivUsersExpanded===usuario.uid?'Fechar detalhes':'Detalhes','iv-users-detail-button');toggle.setAttribute('aria-expanded',String(ivUsersExpanded===usuario.uid));
+  toggle.onclick=()=>{ivUsersExpanded=ivUsersExpanded===usuario.uid?'':usuario.uid;renderizarAdminUsuarios();[...adminUsuariosList.querySelectorAll('.iv-users-detail-button')].find(b=>b.dataset.uid===usuario.uid)?.focus({preventScroll:true});};toggle.dataset.uid=usuario.uid;
+  topo.append(avatar,identidade,toggle);const chips=el('div','admin-item-meta');chips.append(adminCriarChip(usuario.privateAccount?'Conta privada':'Conta pública'),adminCriarChip(`${usuario.posts} ${usuario.posts===1?'publicação':'publicações'}`));item.append(topo,chips);
+  if(ivUsersExpanded===usuario.uid){
+   const details=el('div','iv-users-details');
+   const date=v=>ivStatDate(v)===null?'Não informada':formatarData(v);
+   for(const [label,value] of [['Cadastro',date(usuario.criadoEm)],['Última publicação',date(usuario.ultimaPublicacao)],['UID',usuario.uid]]){const line=el('div','iv-users-field');line.append(el('small','',label),el(label==='UID'?'code':'strong','',value));details.append(line);}
+   const actions=el('div','admin-item-acoes');const copy=adminBotao('Copiar UID');copy.onclick=async()=>{try{await navigator.clipboard.writeText(usuario.uid);copy.textContent='Copiado';}catch{copy.textContent='Selecione o UID';}};
+   const verPosts=adminBotao('Ver publicações');verPosts.onclick=()=>{ivAdminAuthorFilter={uid:usuario.uid,nome:usuario.nome};adminPublicacoesBusca.value='';adminAtivarTab('publicacoes');};
+   const notificar=adminBotao('Notificar');notificar.disabled=usuario.uid===auth.currentUser?.uid;notificar.onclick=()=>{ivAdminNotifyTarget=usuario.uid;adminAtivarTab('notificacoes');};
+   actions.append(copy,verPosts,notificar);details.append(actions,ivAdminModerationPanel(usuario));item.append(details);
   }
+  adminUsuariosList.append(item);
+ }
 }
 const IV_STORY_REPORT_REASONS = Object.freeze({spam:'Spam ou golpe',assedio:'Assédio ou discurso de ódio',inadequado:'Conteúdo inadequado',desinformacao:'Informação enganosa',outro:'Outro motivo'});
 let ivStoryReportLimitReached = false;
@@ -4362,7 +4452,7 @@ async function ivAdminStoryPreview(report, target, button) {
   target.hidden = false; button.textContent = 'Ocultar story'; target.textContent = 'Carregando…';
   try {
     const snap = await getDocFromServer(doc(db, 'storyMedia', report.storyId));
-    if (!usuarioEhAdmin() || !target.isConnected) return;
+    if (!usuarioEhAdmin() || !adminModalAberto || !target.isConnected || target.hidden) return;
     if (!snap.exists() || snap.data().uid !== report.ownerUid) { target.textContent = 'Story excluído ou indisponível.'; return; }
     const m = snap.data(); target.replaceChildren();
     const preview = document.createElement('div'); preview.className = 'iv-admin-story-preview';
@@ -4378,92 +4468,72 @@ async function ivAdminStoryPreview(report, target, button) {
     target.append(preview);
   } catch (error) { if (target.isConnected) target.textContent = 'Não foi possível carregar o story.'; }
 }
-async function ivResolveStoryReport(report, remove) {
-  if (!usuarioEhAdmin()) throw Error('Acesso restrito');
-  const batch = writeBatch(db);
-  if (remove) { batch.delete(doc(db, 'stories', report.storyId)); batch.delete(doc(db, 'storyMedia', report.storyId)); batch.delete(doc(db, 'storyHighlights', report.storyId)); }
-  batch.update(report.reportRef, {status:remove?'removed':'dismissed',reviewedAt:serverTimestamp()});
-  await batch.commit();
+// Central de revisão: histórico de sessão, sem novas permissões de escrita.
+const ivReviewEl=id=>document.getElementById('iv-review-'+id);
+let ivReviewPage=0,ivReviewDone=[],ivReviewBusy=false,ivReviewGeneration=0;
+function ivReviewReset(){++ivReviewGeneration;ivReviewPage=0;ivReviewDone=[];ivReviewBusy=false;adminDenunciasCarregadas=false;adminDadosCache.denuncias=[];adminDadosCache.resumo.denuncias=null;ivStoryReportLimitReached=false;ivReviewEl('search').value='';ivReviewEl('type').value='all';ivReviewEl('status').value='pending';ivReviewEl('sort').value='new';ivReviewEl('pending').textContent='—';ivReviewEl('targets').textContent='—';ivReviewEl('done').textContent='0';ivReviewEl('info').textContent='Carregando denúncias…';ivReviewEl('page').textContent='';ivReviewEl('prev').disabled=true;ivReviewEl('next').disabled=true;adminDenunciasList.replaceChildren();}
+function ivReviewKey(d){return d.tipo==='story'?'stories/'+d.storyId:d.contentRef?.path||'';}
+function ivReviewNorm(v){return String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();}
+function ivReviewFilter(items,type,term,sort,counts){const q=ivReviewNorm(term).trim().replace(/^@/,'');return items.filter(d=>(type==='all'||type===d.tipo)&&(!q||ivReviewNorm([d.autorConteudo,d.ownerUid,d.denuncianteNome,d.denuncianteUsername,d.textoConteudo,d.tipoLabel].join(' ')).includes(q))).sort((a,b)=>sort==='old'?a.criadoMs-b.criadoMs:sort==='count'?(counts.get(ivReviewKey(b))||0)-(counts.get(ivReviewKey(a))||0)||b.criadoMs-a.criadoMs:b.criadoMs-a.criadoMs);}
+function ivReviewNode(tag,cls,text){const node=document.createElement(tag);if(cls)node.className=cls;if(text!==undefined)node.textContent=text;return node;}
+async function ivReviewPreview(d,box,button){
+ if(!usuarioEhAdmin()||!adminModalAberto)return;
+ if(d.tipo==='story'){await ivAdminStoryPreview(d,box,button);return;}
+ if(!box.hidden){box.hidden=true;button.textContent='Ver conteúdo';return;}
+ const actor=auth.currentUser?.uid,generation=ivReviewGeneration;
+ const valid=()=>box.isConnected&&!box.hidden&&adminModalAberto&&usuarioEhAdmin()&&auth.currentUser?.uid===actor&&generation===ivReviewGeneration;
+ box.hidden=false;button.textContent='Ocultar conteúdo';box.textContent='Carregando conteúdo original…';
+ try{const snap=await getDocFromServer(d.contentRef);if(!valid())return;if(!snap.exists()){box.textContent='Conteúdo excluído ou indisponível.';return;}const data=snap.data();box.replaceChildren();box.append(ivReviewNode('strong','',d.tipo==='post'?data.titulo||'Publicação':d.tipoLabel),ivReviewNode('p','iv-review-fulltext',data.texto||''));
+ if(d.tipo==='post'){const images=ivReviewNode('div','iv-review-images');for(const src of fotosDoPost(data).slice(0,5)){if(typeof src!=='string'||!/^data:image\/(jpeg|png|webp|gif);base64,/i.test(src))continue;const img=ivReviewNode('img');img.alt='Imagem da publicação denunciada';img.src=src;img.loading='lazy';img.onerror=()=>img.remove();images.append(img);}if(images.childElementCount)box.append(images);}
+ }catch{if(valid())box.textContent='Não foi possível carregar o conteúdo. Confira as permissões.';}
 }
-function renderizarAdminDenuncias() {
-  if (!adminDenunciasList) return;
-  const denuncias = [...adminDadosCache.denuncias]
-    .sort((a, b) => b.criadoMs - a.criadoMs);
-  adminDenunciasList.replaceChildren();
-  if (!denuncias.length) {
-    const vazio = document.createElement("p");
-    vazio.textContent = "Nenhuma denúncia pendente.";
-    adminDenunciasList.appendChild(vazio);
-    return;
-  }
-  if (ivStoryReportLimitReached) { const note = document.createElement('p'); note.textContent = 'Até 100 denúncias de stories por consulta. Atualize após resolver as pendências.'; adminDenunciasList.append(note); }
-  denuncias.forEach(denuncia => {
-    const item = document.createElement("article");
-    item.className = "admin-item";
-    const tipo = document.createElement("span");
-    tipo.className = "admin-denuncia-tipo";
-    tipo.textContent = denuncia.tipoLabel;
-    const topo = document.createElement("div");
-    topo.className = "admin-item-topo";
-    const identidade = document.createElement("div");
-    identidade.className = "admin-item-identidade";
-    const titulo = document.createElement("strong");
-    titulo.textContent = denuncia.autorConteudo;
-    const meta = document.createElement("small");
-    meta.textContent =
-      `Denunciado por ${denuncia.denuncianteNome}${denuncia.denuncianteUsername ? ` (@${denuncia.denuncianteUsername})` : ""} • ${formatarData(denuncia.criadoEm)}`;
-    identidade.append(titulo, meta);
-    topo.appendChild(identidade);
-    const texto = document.createElement("p");
-    texto.className = "admin-item-texto";
-    texto.textContent = adminResumoTexto(denuncia.textoConteudo, 260);
-    const acoes = document.createElement("div");
-    acoes.className = "admin-item-acoes";
-    const storyReport = denuncia.tipo === 'story';
-    const preview = document.createElement('div'); preview.className = 'iv-admin-story-review'; preview.hidden = true;
-    const ver = adminBotao(storyReport ? 'Ver story' : 'Ver publicação');
-    ver.addEventListener('click', () => storyReport ? ivAdminStoryPreview(denuncia, preview, ver) : adminAbrirPost(denuncia.postId));
-    const ignorar = adminBotao("Ignorar denúncia");
-    ignorar.addEventListener("click", async () => {
-      ignorar.disabled = true; excluir.disabled = true;
-      try {
-        if (storyReport) await ivResolveStoryReport(denuncia, false);
-        else await deleteDoc(denuncia.reportRef);
-        adminToolsMsg.textContent = "Denúncia marcada como resolvida.";
-        adminToolsMsg.className = "admin-msg sucesso";
-        removerDenunciaAdminDoCache(denuncia);
-      } catch (erro) {
-        console.error("Erro ao resolver denúncia:", erro);
-        adminToolsMsg.textContent =
-          `Não foi possível resolver (${erro.code || "erro"}).`;
-        adminToolsMsg.className = "admin-msg erro";
-        ignorar.disabled = false; excluir.disabled = false;
-      }
-    });
-    const excluir = adminBotao(storyReport ? 'Remover story' : 'Excluir conteúdo', 'admin-acao-perigo');
-    excluir.addEventListener("click", async () => {
-      if (!window.confirm("Excluir o conteúdo denunciado?")) return;
-      excluir.disabled = true; ignorar.disabled = true;
-      try {
-        if (storyReport) await ivResolveStoryReport(denuncia, true);
-        else { await deleteDoc(denuncia.reportRef); await deleteDoc(denuncia.contentRef); }
-        adminToolsMsg.textContent = "Conteúdo denunciado excluído.";
-        adminToolsMsg.className = "admin-msg sucesso";
-        removerDenunciaAdminDoCache(denuncia);
-      } catch (erro) {
-        console.error("Erro ao excluir conteúdo denunciado:", erro);
-        adminToolsMsg.textContent =
-          `Não foi possível excluir (${erro.code || "erro"}).`;
-        adminToolsMsg.className = "admin-msg erro";
-        excluir.disabled = false; ignorar.disabled = false;
-      }
-    });
-    acoes.append(ver, ignorar, excluir);
-    item.append(tipo, topo, texto, acoes);
-    if (storyReport) item.append(preview);
-    adminDenunciasList.appendChild(item);
-  });
+function ivReviewModerate(d){if(!usuarioEhAdmin()||!adminModalAberto||!d.ownerUid)return;ivUsersPage=0;ivUsersExpanded=d.ownerUid;adminUsuariosBusca.value=d.ownerUid;ivUsersEl('iv-users-privacy').value='all';ivUsersEl('iv-users-sort').value='new';adminAtivarTab('usuarios');}
+function ivReviewAffected(d,remove,items){if(!remove)return [d];const key=ivReviewKey(d);return items.filter(x=>{const k=ivReviewKey(x);return k===key||(d.tipo!=='story'&&k.startsWith(key+'/'));});}
+async function ivReviewResolve(d,remove){
+ if(ivReviewBusy||!usuarioEhAdmin()||!adminModalAberto)return;
+ const affected=ivReviewAffected(d,remove,adminDadosCache.denuncias);if(!affected.length)return;
+ if(affected.length>400){adminToolsMsg.textContent='Há muitas denúncias vinculadas. Resolva parte delas antes de excluir o conteúdo.';adminToolsMsg.className='admin-msg erro';return;}
+ if(remove&&!window.confirm(`Excluir o conteúdo denunciado e resolver ${affected.length} denúncia(s) carregada(s) vinculada(s)?`))return;
+ const actor=auth.currentUser?.uid,generation=ivReviewGeneration;const valid=()=>adminModalAberto&&usuarioEhAdmin()&&auth.currentUser?.uid===actor&&generation===ivReviewGeneration;
+ ivReviewBusy=true;renderizarAdminDenuncias();
+ try{await runTransaction(db,async batch=>{
+ const selected=await batch.get(d.reportRef);if(!selected.exists()||(d.tipo==='story'&&selected.data().status!=='pending'))throw Error('Denúncia já revisada');
+ for(const item of affected){if(item.tipo==='story')batch.update(item.reportRef,{status:remove?'removed':'dismissed',reviewedAt:serverTimestamp()});else batch.delete(item.reportRef);}
+ if(remove){if(d.tipo==='story'){for(const c of ['stories','storyMedia','storyHighlights'])batch.delete(doc(db,c,d.storyId));}else batch.delete(d.contentRef);}
+ });if(!valid())return;
+ const paths=new Set(affected.map(x=>x.reportRef.path));adminDadosCache.denuncias=adminDadosCache.denuncias.filter(x=>!paths.has(x.reportRef.path));
+ ivReviewDone.push(...affected.map(x=>({...x,decision:remove?'Conteúdo removido':'Denúncia dispensada',decisionAt:Date.now()})));
+ if(remove&&d.tipo==='post')ivAdminPosts=ivAdminPosts.filter(p=>p.id!==d.postId);
+ prepararAdminDadosLeves();renderizarAdminDashboard();if(adminTabAtual==='publicacoes')renderizarAdminPublicacoes();
+ adminToolsMsg.textContent=remove?'Conteúdo removido e denúncias vinculadas carregadas resolvidas.':'Denúncia dispensada; o conteúdo foi mantido.';adminToolsMsg.className='admin-msg sucesso';
+ }catch(e){if(valid()){adminToolsMsg.textContent='Não foi possível concluir a revisão. Atualize os dados e tente novamente.';adminToolsMsg.className='admin-msg erro';}}
+ finally{if(valid()){ivReviewBusy=false;if(adminTabAtual==='denuncias')renderizarAdminDenuncias();}}
 }
+function renderizarAdminDenuncias(){
+ if(!adminDenunciasList||!adminModalAberto||!usuarioEhAdmin()||!adminDenunciasCarregadas)return;
+ const pending=adminDadosCache.denuncias,counts=new Map();for(const d of pending)counts.set(ivReviewKey(d),(counts.get(ivReviewKey(d))||0)+1);
+ const done=ivReviewEl('status').value==='done';const sortCounts=done?new Map():counts;if(done)for(const d of ivReviewDone)sortCounts.set(ivReviewKey(d),(sortCounts.get(ivReviewKey(d))||0)+1);const rows=ivReviewFilter(done?ivReviewDone:pending,ivReviewEl('type').value,ivReviewEl('search').value,ivReviewEl('sort').value,sortCounts);
+ ivReviewEl('pending').textContent=String(pending.length);ivReviewEl('targets').textContent=String(counts.size);ivReviewEl('done').textContent=String(ivReviewDone.length);
+ const size=15,pages=Math.max(1,Math.ceil(rows.length/size));ivReviewPage=Math.max(0,Math.min(ivReviewPage,pages-1));ivReviewEl('page').textContent=`Página ${ivReviewPage+1} de ${pages}`;ivReviewEl('prev').disabled=ivReviewPage===0;ivReviewEl('next').disabled=ivReviewPage>=pages-1;
+ ivReviewEl('info').textContent=`${rows.length} ${done?'resolvidas nesta sessão':'pendentes com estes filtros'}.`+(ivStoryReportLimitReached?' Até 100 denúncias de Stories por consulta; atualize após revisar.':'')+(done?' Este histórico temporário é limpo ao fechar o painel.':'');
+ adminDenunciasList.replaceChildren();if(!rows.length){adminDenunciasList.append(ivReviewNode('p','iv-review-empty','Nenhuma denúncia com estes filtros.'));return;}
+ for(const d of rows.slice(ivReviewPage*size,(ivReviewPage+1)*size)){
+ const item=ivReviewNode('article','admin-item iv-review-card'),top=ivReviewNode('div','iv-review-card-top');top.append(adminCriarChip(d.tipoLabel),adminCriarChip(done?d.decision:`${counts.get(ivReviewKey(d))||1} denúncia(s) carregada(s)`,!done&&(counts.get(ivReviewKey(d))||0)>1));
+ const identity=ivReviewNode('div','admin-item-identidade');identity.append(ivReviewNode('strong','',d.autorConteudo),ivReviewNode('small','',`Denunciado por ${d.denuncianteNome}${d.denuncianteUsername?' ('+(d.denuncianteUsername.startsWith('@')?'':'@')+d.denuncianteUsername+')':''} · ${formatarData(d.criadoEm)}`));
+ const text=ivReviewNode('p','admin-item-texto',adminResumoTexto(d.textoConteudo,300));item.append(top,identity,text);
+ if(!done){const actions=ivReviewNode('div','admin-item-acoes'),box=ivReviewNode('div','iv-admin-story-review iv-review-preview');box.hidden=true;
+ const preview=adminBotao(d.tipo==='story'?'Ver story':'Ver conteúdo');preview.onclick=()=>ivReviewPreview(d,box,preview);
+ const mod=adminBotao('Moderar conta');mod.disabled=!d.ownerUid||ivReviewBusy;mod.onclick=()=>ivReviewModerate(d);
+ const dismiss=adminBotao('Dispensar denúncia');dismiss.disabled=ivReviewBusy;dismiss.onclick=()=>ivReviewResolve(d,false);
+ const remove=adminBotao('Excluir conteúdo','admin-acao-perigo');remove.disabled=ivReviewBusy;remove.onclick=()=>ivReviewResolve(d,true);
+ actions.append(preview,mod,dismiss,remove);item.append(actions,box);}
+ adminDenunciasList.append(item);
+ }
+}
+for(const id of ['type','status','sort'])ivReviewEl(id).addEventListener('change',()=>{ivReviewPage=0;renderizarAdminDenuncias();});
+ivReviewEl('search').addEventListener('input',()=>{ivReviewPage=0;renderizarAdminDenuncias();});
+ivReviewEl('reset').onclick=()=>{ivReviewEl('search').value='';ivReviewEl('type').value='all';ivReviewEl('status').value='pending';ivReviewEl('sort').value='new';ivReviewPage=0;renderizarAdminDenuncias();};
+ivReviewEl('prev').onclick=()=>{ivReviewPage--;renderizarAdminDenuncias();};ivReviewEl('next').onclick=()=>{ivReviewPage++;renderizarAdminDenuncias();};
 function atualizarDestinatariosNotificacaoAdmin() {
   if (!adminNotificacaoDestinatario) return;
   const valorAnterior = adminNotificacaoDestinatario.value || "todos";
@@ -4489,7 +4559,7 @@ function atualizarDestinatariosNotificacaoAdmin() {
     : "todos";
 }
 let ivAdminPosts=[], ivAdminSession="";
-function prepararAdminDadosLeves() {
+function prepararAdminDadosLeves(adminProfiles = null) {
   const denunciasPorPost = new Map();
   adminDadosCache.denuncias.forEach(denuncia => {
     if (!denuncia.postId) return;
@@ -4521,11 +4591,15 @@ function prepararAdminDadosLeves() {
       (postsPorUsuario.get(post.uid) || 0) + 1
     );
   });
-  adminDadosCache.usuarios = [...perfisUsuarios.values()].map(perfil => ({
+  const latest=new Map();for(const post of ivAdminPosts){const ts=ivStatDate(post.criadoEm);if(post.uid && ts!==null && (!latest.has(post.uid)||ts>ivStatDate(latest.get(post.uid))))latest.set(post.uid,post.criadoEm);}
+  adminDadosCache.usuarios = (adminProfiles ?? [...perfisUsuarios.values()]).map(perfil => ({
     uid: perfil.uid,
     nome: perfil.nome || "Usuário",
     username: perfil.username || "",
     foto: perfil.foto || "",
+    privateAccount: perfil.privateAccount===true,
+    criadoEm: perfil.criadoEm,
+    ultimaPublicacao: latest.get(perfil.uid),
     posts: Number(postsPorUsuario.get(perfil.uid) || 0),
     comentarios: 0,
     curtidasRecebidas: 0,
@@ -4542,10 +4616,16 @@ function prepararAdminDadosLeves() {
   }
 }
 async function carregarDenunciasAdmin(forcar = false) {
+  const actor=auth.currentUser?.uid, epoch=ivAdminRequestEpoch;
+  const valid=()=>actor===auth.currentUser?.uid && usuarioEhAdmin() && adminModalAberto && epoch===ivAdminRequestEpoch;
+  if(!valid()||ivReviewBusy)return;
   if (adminDenunciasCarregadas && !forcar) {
     renderizarAdminDenuncias();
     return;
   }
+  adminDenunciasCarregadas=false;
+  ivReviewEl('info').textContent='Carregando denúncias…';
+  ivReviewEl('pending').textContent='—';ivReviewEl('targets').textContent='—';
   if (adminDenunciasList) {
     adminDenunciasList.replaceChildren();
     const carregando = document.createElement("p");
@@ -4555,10 +4635,11 @@ async function carregarDenunciasAdmin(forcar = false) {
   const denuncias = [];
   try {
     for (let indicePost = 0; indicePost < ivAdminPosts.length; indicePost++) {
+      if(!valid())return;
       const post = ivAdminPosts[indicePost];
       const [denunciasPost, comentarios] = await Promise.all([
-        getDocs(collection(db, "posts", post.id, "denuncias")),
-        getDocs(collection(db, "posts", post.id, "comentarios"))
+        getDocsFromServer(collection(db, "posts", post.id, "denuncias")),
+        getDocsFromServer(collection(db, "posts", post.id, "comentarios"))
       ]);
       denunciasPost.forEach(reportDoc => {
         const report = reportDoc.data();
@@ -4576,6 +4657,7 @@ async function carregarDenunciasAdmin(forcar = false) {
           criadoMs: report.criadoEm?.toMillis?.() || 0,
           denuncianteNome: denunciante.nome,
           denuncianteUsername: denunciante.username,
+          ownerUid: post.uid,
           autorConteudo: adminPerfilLabel(post.uid).nome,
           textoConteudo:
             `${post.titulo || "Publicação"} — ${post.texto || ""}`
@@ -4584,7 +4666,7 @@ async function carregarDenunciasAdmin(forcar = false) {
       for (const comentarioDoc of comentarios.docs) {
         const comentario = comentarioDoc.data();
         const [denunciasComentario, respostas] = await Promise.all([
-          getDocs(
+          getDocsFromServer(
             collection(
               db,
               "posts",
@@ -4594,7 +4676,7 @@ async function carregarDenunciasAdmin(forcar = false) {
               "denuncias"
             )
           ),
-          getDocs(
+          getDocsFromServer(
             collection(
               db,
               "posts",
@@ -4627,13 +4709,14 @@ async function carregarDenunciasAdmin(forcar = false) {
             criadoMs: report.criadoEm?.toMillis?.() || 0,
             denuncianteNome: denunciante.nome,
             denuncianteUsername: denunciante.username,
-            autorConteudo: adminPerfilLabel(comentario.uid).nome,
+            ownerUid: comentario.uid,
+          autorConteudo: adminPerfilLabel(comentario.uid).nome,
             textoConteudo: comentario.texto || "Comentário"
           });
         });
         for (const respostaDoc of respostas.docs) {
           const resposta = respostaDoc.data();
-          const denunciasResposta = await getDocs(
+          const denunciasResposta = await getDocsFromServer(
             collection(
               db,
               "posts",
@@ -4669,7 +4752,8 @@ async function carregarDenunciasAdmin(forcar = false) {
               criadoMs: report.criadoEm?.toMillis?.() || 0,
               denuncianteNome: denunciante.nome,
               denuncianteUsername: denunciante.username,
-              autorConteudo: adminPerfilLabel(resposta.uid).nome,
+              ownerUid: resposta.uid,
+          autorConteudo: adminPerfilLabel(resposta.uid).nome,
               textoConteudo: resposta.texto || "Resposta"
             });
           });
@@ -4680,7 +4764,8 @@ async function carregarDenunciasAdmin(forcar = false) {
         await proximoFrame();
       }
     }
-    const storyReports = await getDocs(query(collection(db,'storyReports'), where('status','==','pending'), limit(100)));
+    if(!valid())return;
+    const storyReports = await getDocsFromServer(query(collection(db,'storyReports'), where('status','==','pending'), limit(100)));
     ivStoryReportLimitReached = storyReports.size === 100;
     storyReports.forEach(reportDoc => {
       const report = reportDoc.data(), reporter = adminPerfilLabel(report.uid);
@@ -4690,7 +4775,7 @@ async function carregarDenunciasAdmin(forcar = false) {
         autorConteudo:adminPerfilLabel(report.ownerUid).nome,
         textoConteudo:(IV_STORY_REPORT_REASONS[report.reason] || 'Outro motivo') + (report.detail ? ' · '+report.detail : '')});
     });
-    if (!usuarioEhAdmin()) return;
+    if (!valid()) return;
     adminDadosCache.denuncias = denuncias;
     adminDenunciasCarregadas = true;
     prepararAdminDadosLeves();
@@ -4700,6 +4785,8 @@ async function carregarDenunciasAdmin(forcar = false) {
       renderizarAdminPublicacoes();
     }
   } catch (erro) {
+    if(!valid())return;
+    ivReviewEl('info').textContent='Não foi possível consultar todas as denúncias. Atualize os dados.';
     console.error("Erro ao carregar denúncias:", erro);
     if (adminDenunciasList) {
       adminDenunciasList.replaceChildren();
@@ -4710,37 +4797,66 @@ async function carregarDenunciasAdmin(forcar = false) {
     }
   }
 }
+let ivAdminRequestEpoch = 0;
+async function carregarAdminExclusoes(actor, epoch) {
+  const list = document.getElementById('admin-exclusoes-list');
+  list.replaceChildren();
+  const state=document.createElement('p'); state.textContent='Carregando pedidos…'; list.append(state);
+  const valid=()=>actor===auth.currentUser?.uid && usuarioEhAdmin() && adminModalAberto && epoch===ivAdminRequestEpoch;
+  try {
+    const snap=await getDocsFromServer(query(collection(db,'accountDeletionRequests'),orderBy('createdAt','desc'),limit(100)));
+    if(!valid()) return;
+    list.replaceChildren();
+    if(snap.empty){state.textContent='Nenhum pedido registrado.';list.append(state);return;}
+    state.textContent=`${snap.size} registro(s) exibido(s) · até 100 mais recentes`;list.append(state);
+    for(const entry of snap.docs){
+      const card=document.createElement('article');card.className='admin-item';
+      const title=document.createElement('strong');title.textContent='Pedido de exclusão';
+      const date=document.createElement('small');date.textContent=entry.data().createdAt?.toDate ? formatarData(entry.data().createdAt) : 'Data indisponível';
+      const uid=document.createElement('code');uid.className='admin-request-uid';uid.textContent=entry.id;
+      const copy=adminBotao('Copiar UID','admin-copy-uid');copy.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(entry.id);copy.textContent='Copiado';}catch{copy.textContent='Selecione o UID para copiar';}});
+      card.append(title,date,uid,copy);list.append(card);
+    }
+  } catch(error){if(valid()){state.textContent='Não foi possível consultar os pedidos. Verifique as permissões e tente atualizar.';list.replaceChildren(state);}}
+}
 async function carregarAdminAba(tab, forcar = false) {
-  if (!usuarioEhAdmin()) return;
-  const actor=auth.currentUser?.uid;
-  try {const snap=await getDocs(query(collection(db,"posts"),orderBy("criadoEm","desc")));if(actor!==auth.currentUser?.uid||!usuarioEhAdmin())return;ivAdminPosts=snap.docs.map(d=>({id:d.id,...d.data()}));}catch(e){ivAdminPosts=[];mostrarMensagem("Não foi possível carregar as publicações para moderação.","erro");}
-  prepararAdminDadosLeves();
-  if (tab === "dashboard") {
-    renderizarAdminDashboard();
-    return;
-  }
-  if (tab === "publicacoes") {
-    renderizarAdminPublicacoes();
-    return;
-  }
-  if (tab === "usuarios") {
-    renderizarAdminUsuarios();
-    return;
-  }
-  if (tab === "denuncias") {
-    await carregarDenunciasAdmin(forcar);
-    return;
-  }
-  if (tab === "noticias") {
-    renderizarAdminNoticias();
-    return;
-  }
-  if (tab === "notificacoes") {
-    atualizarDestinatariosNotificacaoAdmin();
-  }
+  if (!usuarioEhAdmin() || !adminModalAberto) return;
+  const actor=auth.currentUser?.uid, epoch=++ivAdminRequestEpoch;
+  if(tab==='exclusoes') return carregarAdminExclusoes(actor,epoch);
+  if(tab==='noticias'){renderizarAdminNoticias();return;}
+  const valid=()=>actor===auth.currentUser?.uid && usuarioEhAdmin() && adminModalAberto && epoch===ivAdminRequestEpoch;
+  let adminProfiles=null;
+  const intendedRecipient=tab==='notificacoes'?(ivAdminNotifyTarget||adminNotificacaoDestinatario.value):'';
+  ivAdminNotifyTarget='';
+  if(tab==='usuarios'){ivUsersReady=false;ivUsersEl('iv-users-status').textContent='Carregando perfis…';adminUsuariosList.replaceChildren();ivUsersEl('iv-users-page').textContent='';ivUsersEl('iv-users-prev').disabled=true;ivUsersEl('iv-users-next').disabled=true;}
+  if(tab==='notificacoes'){adminNotificacaoEnviar.disabled=true;adminNotificacaoDestinatario.replaceChildren();adminNotificacaoMsg.textContent='';}
+  if(tab==='dashboard' && adminDashboardStatus){adminDashboardStatus.textContent='Atualizando dados…';ivAdminAnalyticsReset('Carregando estatísticas…');for(const el of [adminMetricaUsuarios,adminMetricaPublicacoes,adminMetricaComentarios,adminMetricaCurtidas])el.textContent='—';}
+  try {
+    if(['dashboard','publicacoes','usuarios','denuncias'].includes(tab)){
+      if(tab==='dashboard'){
+        const [posts,users]=await Promise.all([getDocsFromServer(collection(db,'posts')),getDocsFromServer(collection(db,'usuarios'))]);
+        if(!valid())return;
+        ivAdminPosts=posts.docs.map(d=>({...d.data(),id:d.id}));
+        ivAdminAnalytics={uid:actor,at:new Date(),posts:ivAdminPosts.map(p=>({uid:p.uid,criadoEm:p.criadoEm})),users:users.docs.map(d=>({uid:d.id,criadoEm:d.data().criadoEm}))};
+      }else if(tab==='usuarios'){
+        const [posts,users]=await Promise.all([getDocsFromServer(collection(db,'posts')),getDocsFromServer(collection(db,'usuarios'))]);if(!valid())return;ivAdminPosts=posts.docs.map(d=>({...d.data(),id:d.id}));adminProfiles=users.docs.map(d=>({...d.data(),uid:d.id}));
+      }else{
+        const snap=await getDocsFromServer(query(collection(db,'posts'),orderBy('criadoEm','desc')));
+        if(!valid())return;
+        ivAdminPosts=snap.docs.map(d=>({id:d.id,...d.data()}));
+      }
+    }else if(tab==='notificacoes'){const users=await getDocsFromServer(collection(db,'usuarios'));if(!valid())return;adminProfiles=users.docs.map(d=>({...d.data(),uid:d.id}));}
+  } catch(e){if(valid()){if(tab==='usuarios')ivUsersEl('iv-users-status').textContent='Falha ao consultar perfis. Use Atualizar dados.';if(tab==='dashboard'){adminDashboardStatus.textContent='Falha ao atualizar dados';ivAdminAnalyticsReset('Não foi possível carregar as estatísticas. Use Atualizar dados para tentar novamente.');}adminToolsMsg.textContent='Não foi possível carregar os dados. Tente atualizar.';adminToolsMsg.className='admin-msg erro';}return;}
+  if(!valid())return;
+  prepararAdminDadosLeves(adminProfiles);
+  if(tab==='dashboard')renderizarAdminDashboard();
+  else if(tab==='publicacoes')renderizarAdminPublicacoes();
+  else if(tab==='usuarios'){ivUsersReady=true;ivUsersActor=actor;renderizarAdminUsuarios();}
+  else if(tab==='denuncias')await carregarDenunciasAdmin(forcar);
+  else if(tab==='notificacoes'){atualizarDestinatariosNotificacaoAdmin();if(intendedRecipient){if([...adminNotificacaoDestinatario.options].some(o=>o.value===intendedRecipient)){adminNotificacaoDestinatario.value=intendedRecipient;adminNotificacaoTitulo.focus();}else{adminNotificacaoDestinatario.value='';adminNotificacaoMsg.textContent='Destinatário indisponível. Selecione outro usuário.';}}adminNotificacaoEnviar.disabled=false;}
 }
 async function carregarAdminDados() {
-  if (!usuarioEhAdmin() || adminCarregandoDados) return;
+  if (!usuarioEhAdmin() || adminCarregandoDados || ivReviewBusy) return;
   adminCarregandoDados = true;
   if (adminAtualizar) {
     adminAtualizar.disabled = true;
@@ -4800,15 +4916,19 @@ adminTools?.querySelectorAll("[data-admin-go]").forEach(botao => {
     document.getElementById(`admin-view-${adminTabAtual}`)?.querySelector(".admin-view-topo h3")?.focus({ preventScroll: true });
   });
 });
+document.getElementById("admin-section-select").addEventListener("change",e=>adminAtivarTab(e.target.value));
 adminAtualizar?.addEventListener("click", () => {
   carregarAdminDados();
 });
 adminPublicacoesBusca?.addEventListener("input", () => {
   renderizarAdminPublicacoes();
 });
-adminUsuariosBusca?.addEventListener("input", () => {
-  renderizarAdminUsuarios();
-});
+function ivUsersRefilter(){ivUsersPage=0;ivUsersExpanded='';renderizarAdminUsuarios();}
+adminUsuariosBusca?.addEventListener('input',ivUsersRefilter);
+for(const id of ['iv-users-privacy','iv-users-sort'])ivUsersEl(id).addEventListener('change',ivUsersRefilter);
+ivUsersEl('iv-users-reset').onclick=()=>{adminUsuariosBusca.value='';ivUsersEl('iv-users-privacy').value='all';ivUsersEl('iv-users-sort').value='new';ivUsersRefilter();};
+ivUsersEl('iv-users-prev').onclick=()=>{ivUsersPage--;ivUsersExpanded='';renderizarAdminUsuarios();};ivUsersEl('iv-users-next').onclick=()=>{ivUsersPage++;ivUsersExpanded='';renderizarAdminUsuarios();};
+ivUsersEl('iv-admin-author-filter').querySelector('button').onclick=()=>{ivAdminAuthorFilter=null;renderizarAdminPublicacoes();};
 adminNotificacaoTexto?.addEventListener("input", () => {
   if (adminNotificacaoContador) {
     adminNotificacaoContador.textContent =
@@ -4828,6 +4948,7 @@ adminNotificacaoForm?.addEventListener("submit", async event => {
   const titulo = adminNotificacaoTitulo.value.trim();
   const texto = adminNotificacaoTexto.value.trim();
   if (!titulo || !texto) return;
+  if(!alvo)return;
   let destinatarios = [];
   if (alvo === "todos") {
     destinatarios = adminDadosCache.usuarios
@@ -4882,63 +5003,43 @@ adminNotificacaoForm?.addEventListener("submit", async event => {
   }
 });
 
-let adminFocoAnterior = null;
+let adminFocoAnterior = null, ivAdminReturnHash='#home', ivAdminEntryChecking=false, ivAdminEntryEpoch=0, ivAdminLoginBusy=false;
 function abrirAdminModal() {
   if (!adminModal || adminModalAberto) return;
   adminFocoAnterior = document.activeElement;
-  adminModal.hidden = false;
-  adminModal.setAttribute("aria-hidden", "false");
-  document.body.classList.add("admin-modal-aberto");
-  adminModalAberto = true;
-  atualizarPainelAdmin(auth.currentUser);
-  window.setTimeout(() => {
-    if (usuarioEhAdmin()) {
-      adminModal.querySelector(".admin-menu-item.ativo")?.focus({ preventScroll: true });
-    } else {
-      document.getElementById("admin-id")?.focus();
-    }
-  }, 30);
-}
-function fecharAdminModal() {
-  if (!adminModal) return;
-  adminModal.hidden = true;
-  adminModal.setAttribute("aria-hidden", "true");
-  document.body.classList.remove("admin-modal-aberto");
-  adminModalAberto = false;
-  if (adminLoginMsg) adminLoginMsg.textContent = "";
-  if (adminToolsMsg) adminToolsMsg.textContent = "";
-  if (adminFocoAnterior?.isConnected) adminFocoAnterior.focus({ preventScroll: true });
-  adminFocoAnterior = null;
-}
-function registrarCliqueAdmin(event) {
-
-  event?.preventDefault();
-  event?.stopPropagation();
-  if (adminModalAberto) return;
-  adminContagemCliques += 1;
-  if (adminResetCliquesTimer) {
-    window.clearTimeout(adminResetCliquesTimer);
+  if(location.hash!=='#admin'){
+    ivAdminReturnHash=location.hash || '#home';
+    history.pushState({ivAdmin:true},'', '#admin');
+  }else ivAdminReturnHash='#home';
+  fecharJanelaAuth();
+  adminModal.hidden=false;adminModal.setAttribute('aria-hidden','false');
+  document.body.classList.add('admin-modal-aberto');adminModalAberto=true;
+  adminTabAtual='dashboard';
+  const actor=auth.currentUser, epoch=++ivAdminEntryEpoch;
+  ivAdminEntryChecking=Boolean(actor && ADMIN_EMAILS.has(String(actor.email||'').toLowerCase()));
+  atualizarPainelAdmin(actor);
+  if(ivAdminEntryChecking){
+    ivConfirmAdmin(actor).then(ok=>{if(epoch!==ivAdminEntryEpoch||!adminModalAberto)return;ivAdminEntryChecking=false;atualizarPainelAdmin(auth.currentUser);if(!ok)adminLoginMsg.textContent='Não foi possível confirmar a autorização administrativa.';});
   }
-
-  adminResetCliquesTimer = window.setTimeout(() => {
-    adminContagemCliques = 0;
-    adminResetCliquesTimer = null;
-  }, 3000);
-  if (adminContagemCliques >= 5) {
-    adminContagemCliques = 0;
-    if (adminResetCliquesTimer) {
-      window.clearTimeout(adminResetCliquesTimer);
-      adminResetCliquesTimer = null;
-    }
-    abrirAdminModal();
-  }
+  window.setTimeout(()=>{if(adminModalAberto&&!ivAdminEntryChecking){if(usuarioEhAdmin())adminModal.querySelector('.admin-menu-item.ativo')?.focus({preventScroll:true});else document.getElementById('admin-id')?.focus();}},30);
 }
-adminTrigger?.addEventListener("click", registrarCliqueAdmin);
-adminTrigger?.addEventListener("keydown", event => {
-  if (event.key === "Enter" || event.key === " ") {
-    registrarCliqueAdmin(event);
+function fecharAdminModal({preserveHash=false}={}) {
+  if(!adminModal || !adminModalAberto)return;
+  ++ivAdminEntryEpoch;++ivAdminRequestEpoch;ivAdminEntryChecking=false;ivAdminAnalyticsReset();ivUsersResetState();ivReviewReset();adminUsuariosList.replaceChildren();
+  adminModal.hidden=true;adminModal.setAttribute('aria-hidden','true');
+  document.body.classList.remove('admin-modal-aberto');adminModalAberto=false;
+  document.getElementById('admin-senha').value='';document.getElementById('admin-senha').type='password';
+  const toggle=document.getElementById('admin-password-toggle');toggle.textContent='Mostrar';toggle.setAttribute('aria-pressed','false');
+  document.getElementById('admin-exclusoes-list').replaceChildren();
+  if(adminLoginMsg)adminLoginMsg.textContent='';if(adminToolsMsg)adminToolsMsg.textContent='';
+  if(!preserveHash && location.hash==='#admin'){
+    history.replaceState(null,'',ivAdminReturnHash);window.showPage?.(ivAdminReturnHash.slice(1),false,false);
   }
-});
+  if(adminFocoAnterior?.isConnected)adminFocoAnterior.focus({preventScroll:true});adminFocoAnterior=null;
+}
+window.addEventListener('hashchange',()=>{if(location.hash==='#admin')abrirAdminModal();else if(adminModalAberto)fecharAdminModal({preserveHash:true});});
+document.addEventListener('site:pagechange',()=>{if(adminModalAberto&&location.hash!=='#admin')fecharAdminModal({preserveHash:true});});
+document.getElementById('admin-password-toggle').addEventListener('click',e=>{const field=document.getElementById('admin-senha'),show=field.type==='password';field.type=show?'text':'password';e.currentTarget.textContent=show?'Ocultar':'Mostrar';e.currentTarget.setAttribute('aria-pressed',String(show));});
 adminFechar?.addEventListener("click", event => {
   event.stopPropagation();
   fecharAdminModal();
@@ -4961,9 +5062,17 @@ document.addEventListener("keydown", event => {
 function atualizarPainelAdmin(usuario) {
   if (!adminLoginArea || !adminTools) return;
   const admin = obterAdminAtual(usuario);
-  const estaLogadoComoAdmin = Boolean(admin);
-  adminLoginArea.hidden = estaLogadoComoAdmin;
+  const checking = adminModalAberto && (ivAdminEntryChecking || (!authResolvido && !ivAdminLoginBusy));
+  document.getElementById('admin-entry-loading').hidden=!checking;
+  const estaLogadoComoAdmin = Boolean(admin) && !checking;
+  adminLoginArea.hidden = estaLogadoComoAdmin || checking;
+  if(!estaLogadoComoAdmin){
+    ++ivAdminRequestEpoch;ivAdminAnalyticsReset();ivUsersResetState();ivReviewReset();
+    for(const id of ['admin-exclusoes-list','admin-publicacoes-list','admin-denuncias-list','admin-usuarios-list','admin-usuarios-ativos','admin-denuncias-resumo']) document.getElementById(id).replaceChildren();
+    for(const id of ['admin-metrica-usuarios','admin-metrica-publicacoes','admin-metrica-comentarios','admin-metrica-curtidas','admin-metrica-denuncias'])document.getElementById(id).textContent='—';
+  }
   adminTools.hidden = !estaLogadoComoAdmin;
+  const sessionNote=document.getElementById('admin-current-session');sessionNote.hidden=!usuario || Boolean(admin);sessionNote.textContent=sessionNote.hidden?'':'Você está em uma conta comum. Entrar aqui substituirá a sessão atual.';
   if (estaLogadoComoAdmin) {
     adminNome.replaceChildren();
     const textoPainel = document.createElement("span");
@@ -4977,35 +5086,24 @@ function atualizarPainelAdmin(usuario) {
     adminNome.classList.remove("admin-nome-verificado");
   }
 }
-adminLoginForm?.addEventListener("submit", async event => {
-  event.preventDefault();
-  const idDigitado = document.getElementById("admin-id").value.trim().toUpperCase();
-  const senha = document.getElementById("admin-senha").value;
-  const admin = ADMIN_LOGIN_MAP[idDigitado];
-  if (!admin) {
-    adminLoginMsg.textContent = "ID de administrador inválido.";
-    adminLoginMsg.className = "admin-msg erro";
-    return;
-  }
-  adminLoginMsg.textContent = "Entrando...";
-  adminLoginMsg.className = "admin-msg";
-  try {
-    const credencial = await signInWithEmailAndPassword(auth, admin.email, senha);
-    if (!await ivConfirmAdmin(credencial.user)) {
-      await signOut(auth);
-      throw new Error("Conta sem permissão administrativa.");
-    }
-    event.target.reset();
-    adminLoginMsg.textContent = "";
-    atualizarPainelAdmin(credencial.user);
-  } catch (erro) {
-    console.error("Erro no login administrativo:", erro);
-    adminLoginMsg.textContent = "Não foi possível entrar. Confira suas credenciais e a autorização da conta.";
-    adminLoginMsg.className = "admin-msg erro";
-  }
+adminLoginForm?.addEventListener('submit',async event=>{
+  event.preventDefault();if(ivAdminLoginBusy)return;
+  const identifier=document.getElementById('admin-id').value.trim();
+  const email=ADMIN_LOGIN_MAP[identifier.toUpperCase()]?.email || identifier.toLowerCase();
+  const field=document.getElementById('admin-senha'), senha=field.value;
+  if(!ADMIN_EMAILS.has(email)){adminLoginMsg.textContent='Não foi possível entrar. Confira suas credenciais e a autorização da conta.';adminLoginMsg.className='admin-msg erro';return;}
+  if(auth.currentUser && auth.currentUser.email?.toLowerCase()!==email && !window.confirm('Entrar na conta administrativa substituirá sua sessão atual. Continuar?'))return;
+  ivAdminLoginBusy=true;const submit=adminLoginForm.querySelector('[type="submit"]');submit.disabled=true;field.value='';
+  adminLoginMsg.textContent='Verificando acesso…';adminLoginMsg.className='admin-msg';
+  try{
+    const credencial=await signInWithEmailAndPassword(auth,email,senha);
+    if(!await ivConfirmAdmin(credencial.user)){await signOut(auth);throw new Error('Sem autorização.');}
+    event.target.reset();adminLoginMsg.textContent='';atualizarPainelAdmin(credencial.user);
+  }catch(error){adminLoginMsg.textContent='Não foi possível entrar. Confira suas credenciais e a autorização da conta.';adminLoginMsg.className='admin-msg erro';}
+  finally{ivAdminLoginBusy=false;submit.disabled=false;field.value='';field.type='password';const toggle=document.getElementById('admin-password-toggle');toggle.textContent='Mostrar';toggle.setAttribute('aria-pressed','false');atualizarPainelAdmin(auth.currentUser);}
 });
 adminSair?.addEventListener("click", async () => {
-  await signOut(auth);
+  try{await signOut(auth);}catch(error){adminToolsMsg.textContent="Não foi possível encerrar a sessão. Tente novamente.";return;}
   atualizarPainelAdmin(null);
   if (adminLoginMsg) {
     adminLoginMsg.textContent = "Sessão administrativa encerrada.";
@@ -5463,6 +5561,7 @@ async function followToggle(target){
   if(!actor){if(followDialog.open)followDialog.close();abrirJanelaAuth("login","Entre para seguir pessoas da comunidade.");return;}
   if(!target||ivBlocked(target)||target===actor||actor!==followOwner||!followOwnReady||followBusy.has(target))return;
   if(ivRequests.uid!==actor||!ivRequests.ready.out)return;
+  if(!followOwn.has(target)&&!ivRequests.out.has(target)&&!ivModCanInteract())return;
   if(!followOwn.has(target)&&(ivRequests.out.has(target)||ivIsPrivate(target))){
     if(ivRequests.out.has(target)){if(confirm('Cancelar a solicitação para seguir '+obterNomePorUid(target)+'?'))await ivRequestAction('out',target,'cancel');}
     else await ivRequestAction('out',target,'send');
@@ -6002,6 +6101,7 @@ ivSearchRoute();
   async function saveHighlight(remove=false){
     const s=current,u=auth.currentUser?.uid,title=$('ivs-highlight-name').value.trim().replace(/\s+/g,' '),token=highlightPanelSerial;
     if(highlightBusy||!s||u!==s.uid||$('ivs-highlight-panel').hidden||(!remove&&(!title||title.length>24))||(remove&&!highlightExisting))return;
+    if(!remove&&!ivModCanInteract()){$('ivs-highlight-error').textContent='Interações indisponíveis para sua conta.';return;}
     if(!remove&&!highlightExisting&&!active(s)){$('ivs-highlight-error').textContent='Este story já expirou.';return;}
     highlightBusy=true;$('ivs-highlight-save').disabled=true;$('ivs-highlight-remove').disabled=true;$('ivs-highlight-close').disabled=true;$('ivs-highlight-error').textContent='Salvando…';
     try{
@@ -6143,6 +6243,7 @@ ivSearchRoute();
   }
   $('ivs-like').onclick=async()=>{
     if(!viewReady||reactionBusy||!current||!auth.currentUser||current.uid===auth.currentUser.uid)return;
+    if(!ivModCanInteract()){$('ivs-reaction-status').textContent='Interações indisponíveis para sua conta.';return;}
     const token=serial,s=current,u=auth.currentUser.uid,next=!liked;
     reactionBusy=true;$('ivs-like').disabled=true;$('ivs-reaction-status').textContent='';
     try{
@@ -6503,6 +6604,7 @@ async function ivRequestAction(dir,other,action){
  const me=auth.currentUser?.uid,epoch=ivRequests.epoch,key=dir+':'+other;
  if(!me||ivRequests.uid!==me||!other||other===me||ivBlocked(other)||!ivRequests.ready[dir]||ivRequests.busy.has(key))return;
  if(action!=='send'&&!ivRequests[dir].has(other))return;
+ if((action==='send'||action==='accept')&&!ivModCanInteract())return;
  ivRequests.busy.add(key);ivRequestsRender();followRender();
  const actor=dir==='in'?other:me,target=dir==='in'?me:other,id=followEdgeId(actor,target),ref=doc(db,'followRequests',id);
  const valid=()=>epoch===ivRequests.epoch&&auth.currentUser?.uid===me;
@@ -6572,6 +6674,7 @@ const ivExport = (()=>{
         const info=section('autenticacao');result.dados.autenticacao=[];append('autenticacao',info,{uid,email:user.email,emailVerificado:user.emailVerified,nome:user.displayName,criadoEm:user.metadata?.creationTime,ultimoAcesso:user.metadata?.lastSignInTime});
         await single('perfil',['usuarios',uid],['nome','username','foto','criadoEm','atualizadoEm','bio','interesses','link','capaVersao','mentionPolicy','commentPolicy','privateAccount']);
         if(includeMedia)await single('capa',['capasPerfis',uid],['versao','imagem']);
+        await single('moderacao',['accountModeration',uid],['status','reason','until','updatedAt']);
         await single('preferenciasNotificacoes',['notificationPreferences',uid],['likes','comments','mentions','followers','stories']);
         for(const kind of Object.keys(IV_SPAM_SECONDS))await single('limite_'+kind,['antiSpam',uid,'limits',kind],['at','source']);
       }]);
@@ -6646,3 +6749,8 @@ const ivAccountDeletion=(()=>{
  onAuthStateChanged(auth,u=>{if(owner!==(u?.uid||'')){owner=u?.uid||'';if(!busy){if(dialog.open)dialog.close();reset();}}sync();});sync();
  return {isBusy:()=>busy};
 })();
+
+onAuthStateChanged(auth,ivModStart);
+
+// Entrada direta do painel, inclusive ao abrir um favorito.
+if(location.hash==="#admin") abrirAdminModal();

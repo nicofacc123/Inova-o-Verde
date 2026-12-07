@@ -951,3 +951,31 @@ function filtrarCasos(filtro, botao) {
     alvo?.querySelector("h2")?.focus({ preventScroll: true });
   });
 })();
+
+
+// Fotos locais dos casos: substituem a ilustração apenas quando carregam.
+(() => {
+  const figures = document.querySelectorAll('#lista-casos .caso-media-local');
+  const load = figure => {
+    if (figure.dataset.fotoTentada) return;
+    figure.dataset.fotoTentada = '1';
+    const img = new Image();
+    img.alt = figure.dataset.alt || '';
+    img.decoding = 'async';
+    img.addEventListener('load', () => {
+      const fallback = figure.querySelector('.caso-ilustracao');
+      if (fallback) fallback.replaceWith(img);
+      const credit = figure.querySelector('.caso-credito');
+      if (credit) credit.textContent = 'Foto: ' + figure.dataset.credito;
+    }, {once:true});
+    img.src = figure.dataset.foto;
+  };
+  if ('IntersectionObserver' in window) {
+    const observer = new IntersectionObserver(entries => {
+      for (const entry of entries) if (entry.isIntersecting) {
+        observer.unobserve(entry.target); load(entry.target);
+      }
+    }, {rootMargin:'200px'});
+    figures.forEach(figure => observer.observe(figure));
+  } else figures.forEach(load);
+})();
